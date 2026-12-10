@@ -17,6 +17,7 @@ import {
   pushOwnPlayerTransform,
   sendRoomEvent,
 } from './firebase';
+import { lanClient } from './lan';
 import {
   ActorRole,
   GAME_MODES,
@@ -119,8 +120,9 @@ export class ChasersEngine {
   private freezeStormTriggered = false;
   private tagActionCooldown = 0;
 
-  // Online Multiplayer state
+  // Online / LAN Multiplayer state
   private isOnline = false;
+  private networkMode: 'firebase' | 'lan' = 'firebase';
   private onlineRoomId: string | null = null;
   private onlineUid: string | null = null;
   private onlineIsHost = false;
@@ -645,12 +647,18 @@ export class ChasersEngine {
     this.pushHUD();
   }
 
-  public startOnlineMatch(room: RoomDoc, players: RoomPlayerDoc[], localUid: string): void {
+  public startOnlineMatch(
+    room: RoomDoc,
+    players: RoomPlayerDoc[],
+    localUid: string,
+    networkMode: 'firebase' | 'lan' = 'firebase'
+  ): void {
     soundEngine.unlock();
     this.clearActors();
     this.notifications = [];
     this.seenEventIds.clear();
     this.isOnline = true;
+    this.networkMode = networkMode;
     this.onlineRoomId = room.roomId;
     this.onlineUid = localUid;
     this.onlineIsHost = room.hostUid === localUid;
@@ -955,7 +963,58 @@ export class ChasersEngine {
     const msg = `${rescuer.name} rescued ${frozenAlly.name}!`;
     this.addNotification(msg, 'success');
     if (this.isOnline && this.onlineIsHost && this.onlineRoomId && this.onlineUid) {
-      sendRoomEvent(this.onlineRoomId, this.onlineUid, msg, 'success').catch(() => {});
+      this.netSendEvent(msg, 'success');
+    }
+  }
+
+  private netPushTransform(data: {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vz: number;
+    yaw: number;
+    sprinting: boolean;
+    crouching: boolean;
+    grounded: boolean;
+    propLocked: boolean;
+    disguiseProp: string;
+  }): void {
+    if (!this.onlineRoomId || !this.onlineUid) return;
+    if (this.networkMode === 'lan') {
+      lanClient.pushOwnTransform(data);
+    } else {
+      pushOwnPlayerTransform(this.onlineRoomId, this.onlineUid, data).catch(() => {});
+    }
+  }
+
+  private netHostUpdateBatch(params: {
+    roomUpdates?: Partial<Pick<RoomDoc, 'status' | 'stormActive' | 'stormRadius' | 'winnerTeam' | 'summaryText'>>;
+    botUpdates?: Array<{ uid: string; data: Partial<RoomPlayerDoc> }>;
+    humanStateUpdates?: Array<{
+      uid: string;
+      data: Partial<
+        Pick<
+          RoomPlayerDoc,
+          'role' | 'frozen' | 'freezeThawProgress' | 'tagsLanded' | 'rescuesMade' | 'timeAsChaser' | 'survivedSec' | 'disguiseProp'
+        >
+      >;
+    }>;
+  }): void {
+    if (!this.onlineRoomId) return;
+    if (this.networkMode === 'lan') {
+      lanClient.hostUpdateMatchBatch(params);
+    } else {
+      hostUpdateMatchBatch({ roomId: this.onlineRoomId, ...params }).catch(() => {});
+    }
+  }
+
+  private netSendEvent(text: string, tone: NotificationItem['tone']): void {
+    if (!this.onlineRoomId || !this.onlineUid) return;
+    if (this.networkMode === 'lan') {
+      lanClient.sendRoomEvent(text, tone);
+    } else {
+      sendRoomEvent(this.onlineRoomId, this.onlineUid, text, tone).catch(() => {});
     }
   }
 
@@ -1050,13 +1109,13 @@ export class ChasersEngine {
           this.countdownRemaining = info.hidingSec;
           this.addNotification('Hiding phase! Find cover!', 'warning');
           if (this.isOnline && this.onlineIsHost && this.onlineRoomId) {
-            hostUpdateMatchBatch({ roomId: this.onlineRoomId, roomUpdates: { status: 'hiding' } }).catch(() => {});
+            this.netHostUpdateBatch({ roomUpdates: { status: 'hiding' } });
           }
         } else {
           this.phase = 'playing';
           this.addNotification('GO! Match started!', 'success');
           if (this.isOnline && this.onlineIsHost && this.onlineRoomId) {
-            hostUpdateMatchBatch({ roomId: this.onlineRoomId, roomUpdates: { status: 'playing' } }).catch(() => {});
+            this.netHostUpdateBatch({ roomUpdates: { status: 'playing' } });
           }
         }
       }
@@ -1086,7 +1145,7 @@ export class ChasersEngine {
         soundEngine.playStormAlert();
         this.addNotification('Seekers are loose!', 'danger');
         if (this.isOnline && this.onlineIsHost && this.onlineRoomId) {
-          hostUpdateMatchBatch({ roomId: this.onlineRoomId, roomUpdates: { status: 'playing' } }).catch(() => {});
+          this.netHostUpdateBatch({ roomUpdates: { status: 'playing' } });
         }
       }
     } else if (this.phase === 'playing') {
@@ -1109,7 +1168,7 @@ export class ChasersEngine {
         soundEngine.playStormAlert();
         this.addNotification('FREEZE STORM! Chasers gain icy speed!', 'danger');
         if (this.isOnline && this.onlineIsHost && this.onlineRoomId) {
-          hostUpdateMatchBatch({ roomId: this.onlineRoomId, roomUpdates: { stormActive: true } }).catch(() => {});
+          this.netHostUpdateBatch({ roomUpdates: { stormActive: true } });
         }
       }
 
@@ -1230,13 +1289,15 @@ export class ChasersEngine {
     this.onlineSyncTimer += dt;
     this.onlineHostBatchTimer += dt;
 
-    // 1. Push own transform at ~5.5 Hz when moving, or ~0.9 Hz heartbeat
+    const isLan = this.networkMode === 'lan';
+
+    // 1. Push own transform (~22 Hz on LAN, ~5.5 Hz on Firebase)
     if (p) {
       const moved =
-        Math.hypot(p.position.x - this.lastSentTransform.x, p.position.z - this.lastSentTransform.z) > 0.06 ||
-        Math.abs(p.position.y - this.lastSentTransform.y) > 0.06 ||
-        Math.abs(p.yaw - this.lastSentTransform.yaw) > 0.08;
-      const interval = moved ? 0.18 : 1.1;
+        Math.hypot(p.position.x - this.lastSentTransform.x, p.position.z - this.lastSentTransform.z) > 0.04 ||
+        Math.abs(p.position.y - this.lastSentTransform.y) > 0.04 ||
+        Math.abs(p.yaw - this.lastSentTransform.yaw) > 0.05;
+      const interval = isLan ? (moved ? 0.045 : 0.45) : moved ? 0.18 : 1.1;
 
       if (this.onlineSyncTimer >= interval) {
         this.onlineSyncTimer = 0;
@@ -1247,7 +1308,7 @@ export class ChasersEngine {
           yaw: p.yaw,
           moving: moved,
         };
-        pushOwnPlayerTransform(this.onlineRoomId, this.onlineUid, {
+        this.netPushTransform({
           x: p.position.x,
           y: p.position.y,
           z: p.position.z,
@@ -1259,12 +1320,13 @@ export class ChasersEngine {
           grounded: p.grounded,
           propLocked: p.propLocked,
           disguiseProp: p.disguiseProp ?? '',
-        }).catch(() => {});
+        });
       }
     }
 
-    // 2. Host syncs bot positions + stormRadius every ~220ms
-    if (this.onlineIsHost && this.onlineHostBatchTimer >= 0.22) {
+    // 2. Host syncs bot positions + stormRadius (~22 Hz on LAN, ~4.5 Hz on Firebase)
+    const hostInterval = isLan ? 0.045 : 0.22;
+    if (this.onlineIsHost && this.onlineHostBatchTimer >= hostInterval) {
       this.onlineHostBatchTimer = 0;
       const botUpdates = this.actors
         .filter((a) => a.id.startsWith('bot_'))
@@ -1296,11 +1358,10 @@ export class ChasersEngine {
         this.mode === 'last_standing' ? { stormRadius: this.stormRadius } : undefined;
 
       if (botUpdates.length > 0 || roomUpdates) {
-        hostUpdateMatchBatch({
-          roomId: this.onlineRoomId,
+        this.netHostUpdateBatch({
           roomUpdates,
           botUpdates,
-        }).catch(() => {});
+        });
       }
     }
   }
@@ -1491,7 +1552,7 @@ export class ChasersEngine {
         }
       }
       if (humanStateUpdates.length > 0 && this.onlineRoomId) {
-        hostUpdateMatchBatch({ roomId: this.onlineRoomId, humanStateUpdates }).catch(() => {});
+        this.netHostUpdateBatch({ humanStateUpdates });
       }
       return;
     }
@@ -1517,7 +1578,7 @@ export class ChasersEngine {
     }
 
     if (humanStateUpdates.length > 0 && this.onlineRoomId) {
-      hostUpdateMatchBatch({ roomId: this.onlineRoomId, humanStateUpdates }).catch(() => {});
+      this.netHostUpdateBatch({ humanStateUpdates });
     }
   }
 
@@ -1567,7 +1628,7 @@ export class ChasersEngine {
     if (msg) {
       this.addNotification(msg, tone);
       if (this.isOnline && this.onlineIsHost && this.onlineRoomId && this.onlineUid) {
-        sendRoomEvent(this.onlineRoomId, this.onlineUid, msg, tone).catch(() => {});
+        this.netSendEvent(msg, tone);
       }
     }
 
@@ -1644,8 +1705,7 @@ export class ChasersEngine {
     else soundEngine.playDefeat();
 
     if (this.isOnline && this.onlineIsHost && !skipHostBroadcast && this.onlineRoomId) {
-      hostUpdateMatchBatch({
-        roomId: this.onlineRoomId,
+      this.netHostUpdateBatch({
         roomUpdates: {
           status: 'ended',
           winnerTeam: winnerTeam.slice(0, 40),
@@ -1664,7 +1724,7 @@ export class ChasersEngine {
               survivedSec: h.survivedSec,
             },
           })),
-      }).catch(() => {});
+      });
     }
 
     const result: MatchResult = {

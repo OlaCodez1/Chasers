@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { User } from 'firebase/auth';
 import { HelpCircle, Maximize2, Minimize2, Play, Settings, User as UserIcon, X } from 'lucide-react';
+import { LanConnectionStatus, LanInfo } from '../game/lan';
 import {
   BodyStyle,
   GAME_MODES,
@@ -11,6 +12,7 @@ import {
   RoomDoc,
   RoomPlayerDoc,
 } from '../game/types';
+import { LanLobbyPanel } from './LanLobbyPanel';
 import { OnlineLobbyPanel } from './OnlineLobbyPanel';
 
 interface MainMenuProps {
@@ -41,6 +43,24 @@ interface MainMenuProps {
   onLeaveRoom: () => void;
   onStartOnlineMatch: () => void;
   onHostChangeConfig: (mode: GameMode, botCount: number) => void;
+  // LAN props
+  playTab: 'solo' | 'lan' | 'online';
+  onPlayTabChange: (tab: 'solo' | 'lan' | 'online') => void;
+  lanClientId: string;
+  lanStatus: LanConnectionStatus;
+  lanInfo: LanInfo | null;
+  lanServerAddress: string;
+  lanActiveRoom: RoomDoc | null;
+  lanRoomPlayers: RoomPlayerDoc[];
+  lanOpenRooms: RoomDoc[];
+  lanError: string | null;
+  onLanConnectAddress: (addr: string) => void;
+  onLanRefreshRooms: () => void;
+  onLanCreateRoom: () => void;
+  onLanJoinRoom: (code: string) => void;
+  onLanLeaveRoom: () => void;
+  onLanStartMatch: () => void;
+  onLanHostChangeConfig: (mode: GameMode, botCount: number) => void;
 }
 
 const JACKET_SWATCHES = ['#2563EB', '#DC2626', '#7C3AED', '#16A34A', '#EAB308', '#0EA5E9', '#EC4899'];
@@ -83,9 +103,25 @@ export function MainMenu({
   onLeaveRoom,
   onStartOnlineMatch,
   onHostChangeConfig,
+  playTab,
+  onPlayTabChange,
+  lanClientId,
+  lanStatus,
+  lanInfo,
+  lanServerAddress,
+  lanActiveRoom,
+  lanRoomPlayers,
+  lanOpenRooms,
+  lanError,
+  onLanConnectAddress,
+  onLanRefreshRooms,
+  onLanCreateRoom,
+  onLanJoinRoom,
+  onLanLeaveRoom,
+  onLanStartMatch,
+  onLanHostChangeConfig,
 }: MainMenuProps) {
   const [showControls, setShowControls] = useState(false);
-  const [playTab, setPlayTab] = useState<'solo' | 'online'>('solo');
   const activeModeInfo = GAME_MODES.find((m) => m.id === selectedMode)!;
 
   return (
@@ -175,6 +211,9 @@ export function MainMenu({
                     if (activeRoom && user && activeRoom.hostUid === user.uid) {
                       onHostChangeConfig(m.id, botCount);
                     }
+                    if (lanActiveRoom && lanActiveRoom.hostUid === lanClientId) {
+                      onLanHostChangeConfig(m.id, botCount);
+                    }
                   }}
                   className={`text-left rounded-xl p-3 border transition-all cursor-pointer ${
                     selected
@@ -211,29 +250,40 @@ export function MainMenu({
 
         {/* Right Panel: Runner Style + Solo / Online Multiplayer Switch */}
         <section className="order-1 md:order-2 [@media(max-height:540px)_and_(orientation:landscape)]:order-2 md:col-span-5 [@media(max-height:540px)_and_(orientation:landscape)]:col-span-5 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-white/15 p-4 sm:p-5 [@media(max-height:540px)]:p-3.5 shadow-2xl space-y-3 sm:space-y-3.5">
-          {/* Mode Switch: Solo vs Online */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900 border border-white/10">
+          {/* Mode Switch: Solo vs LAN vs Online */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-900 border border-white/10">
             <button
               type="button"
-              onClick={() => setPlayTab('solo')}
-              className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              onClick={() => onPlayTabChange('solo')}
+              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 playTab === 'solo'
                   ? 'bg-sky-500 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Solo vs Bots
+              Solo Bots
             </button>
             <button
               type="button"
-              onClick={() => setPlayTab('online')}
-              className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              onClick={() => onPlayTabChange('lan')}
+              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                playTab === 'lan'
+                  ? 'bg-emerald-400 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              LAN Party
+            </button>
+            <button
+              type="button"
+              onClick={() => onPlayTabChange('online')}
+              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 playTab === 'online'
                   ? 'bg-amber-400 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Online Multiplayer
+              Online
             </button>
           </div>
 
@@ -339,6 +389,26 @@ export function MainMenu({
                 <span>Play {activeModeInfo.title}</span>
               </button>
             </div>
+          ) : playTab === 'lan' ? (
+            <LanLobbyPanel
+              localClientId={lanClientId}
+              lanStatus={lanStatus}
+              lanInfo={lanInfo}
+              serverAddress={lanServerAddress}
+              activeRoom={lanActiveRoom}
+              roomPlayers={lanRoomPlayers}
+              openRooms={lanOpenRooms}
+              selectedMode={selectedMode}
+              botCount={botCount}
+              errorMsg={lanError}
+              onConnectAddress={onLanConnectAddress}
+              onRefreshRooms={onLanRefreshRooms}
+              onCreateRoom={onLanCreateRoom}
+              onJoinRoom={onLanJoinRoom}
+              onLeaveRoom={onLanLeaveRoom}
+              onStartLanMatch={onLanStartMatch}
+              onHostChangeConfig={onLanHostChangeConfig}
+            />
           ) : (
             <OnlineLobbyPanel
               user={user}

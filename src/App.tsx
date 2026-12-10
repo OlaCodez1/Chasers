@@ -24,6 +24,12 @@ import {
   updateRoomConfigByHost,
 } from './game/firebase';
 import {
+  getSavedLanAddress,
+  lanClient,
+  LanConnectionStatus,
+  LanInfo,
+} from './game/lan';
+import {
   DEFAULT_CUSTOMIZATION,
   DEFAULT_SETTINGS,
   GameMode,
@@ -128,10 +134,21 @@ function ChasersApp() {
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
 
+  // LAN WebSocket Multiplayer state
+  const [playTab, setPlayTab] = useState<'solo' | 'lan' | 'online'>('solo');
+  const [lanStatus, setLanStatus] = useState<LanConnectionStatus>('disconnected');
+  const [lanInfo, setLanInfo] = useState<LanInfo | null>(null);
+  const [lanServerAddress, setLanServerAddress] = useState(() => getSavedLanAddress());
+  const [lanActiveRoom, setLanActiveRoom] = useState<RoomDoc | null>(null);
+  const [lanRoomPlayers, setLanRoomPlayers] = useState<RoomPlayerDoc[]>([]);
+  const [lanOpenRooms, setLanOpenRooms] = useState<RoomDoc[]>([]);
+  const [lanError, setLanError] = useState<string | null>(null);
+
   const userRef = useRef<User | null>(null);
   const customizationRef = useRef(customization);
   const statsRef = useRef(stats);
   const startedEpochRef = useRef<number>(0);
+  const lanStartedEpochRef = useRef<number>(0);
 
   userRef.current = user;
   customizationRef.current = customization;
@@ -419,6 +436,96 @@ function ChasersApp() {
     return () => window.clearTimeout(timer);
   }, [customization, user, activeRoom]);
 
+  // Debounce appearance sync into waiting LAN room
+  useEffect(() => {
+    if (!lanActiveRoom || lanActiveRoom.status !== 'waiting') return;
+    const timer = window.setTimeout(() => {
+      lanClient.updateAppearance(customization);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [customization, lanActiveRoom]);
+
+  // LAN WebSocket lifecycle & real-time snapshot reconciliation
+  useEffect(() => {
+    const reconcileLan = (room: RoomDoc, players: RoomPlayerDoc[], events: RoomEventDoc[]) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const localId = lanClient.getClientId();
+
+      if (room.hostUid !== localId && room.status === 'waiting') {
+        setSelectedMode(room.mode);
+        setBotCount(room.botCount);
+      }
+
+      const isActiveMatchPhase =
+        room.status === 'countdown' || room.status === 'hiding' || room.status === 'playing';
+
+      if (
+        isActiveMatchPhase &&
+        room.matchStartEpochMs > 0 &&
+        lanStartedEpochRef.current !== room.matchStartEpochMs &&
+        players.length > 0
+      ) {
+        lanStartedEpochRef.current = room.matchStartEpochMs;
+        setMatchResult(null);
+        setPaused(false);
+        engine.startOnlineMatch(room, players, localId, 'lan');
+        return;
+      }
+
+      if (lanStartedEpochRef.current > 0 && lanStartedEpochRef.current === room.matchStartEpochMs) {
+        engine.syncOnlineSnapshot(room, players, events);
+      }
+    };
+
+    const unsub = lanClient.subscribe({
+      onStatus: (status) => {
+        setLanStatus(status);
+        if (status === 'connected') setLanError(null);
+      },
+      onLanInfo: (info) => setLanInfo(info),
+      onRoomsList: (rooms) => setLanOpenRooms(rooms),
+      onRoomJoined: (room, players, events) => {
+        setLanError(null);
+        setLanActiveRoom(room);
+        setLanRoomPlayers(players);
+        reconcileLan(room, players, events);
+      },
+      onRoomSnapshot: (room, players, events) => {
+        setLanActiveRoom(room);
+        setLanRoomPlayers(players);
+        reconcileLan(room, players, events);
+      },
+      onRoomClosed: (reason) => {
+        setLanActiveRoom(null);
+        setLanRoomPlayers([]);
+        lanStartedEpochRef.current = 0;
+        setMatchResult(null);
+        setPaused(false);
+        engineRef.current?.setupMenuShowcase();
+        setLanError(reason);
+      },
+      onError: (msg) => setLanError(msg),
+    });
+
+    return () => {
+      unsub();
+      lanClient.disconnect();
+    };
+  }, []);
+
+  // Connect LAN WebSocket when switching to LAN tab
+  const handlePlayTabChange = useCallback(
+    (tab: 'solo' | 'lan' | 'online') => {
+      setPlayTab(tab);
+      if (tab === 'lan') {
+        setLanError(null);
+        lanClient.connect();
+      }
+    },
+    []
+  );
+
   // Shortcut M to toggle Minimap during gameplay
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -460,9 +567,22 @@ function ChasersApp() {
     handleRefreshRooms();
   };
 
+  const handleLeaveLanRoom = () => {
+    lanClient.leaveRoom();
+    setLanActiveRoom(null);
+    setLanRoomPlayers([]);
+    lanStartedEpochRef.current = 0;
+    setMatchResult(null);
+    setPaused(false);
+    engineRef.current?.setupMenuShowcase();
+    lanClient.listRooms();
+  };
+
   const backToMenu = async () => {
     if (activeRoomId) {
       await handleLeaveRoom();
+    } else if (lanActiveRoom) {
+      handleLeaveLanRoom();
     } else {
       setMatchResult(null);
       setPaused(false);
@@ -566,6 +686,50 @@ function ChasersApp() {
     }
   };
 
+  const handleLanConnectAddress = (addr: string) => {
+    setLanServerAddress(addr);
+    setLanError(null);
+    lanClient.connect(addr);
+  };
+
+  const handleLanCreateRoom = () => {
+    setLanError(null);
+    lanClient.createRoom({
+      mode: selectedMode,
+      botCount,
+      maxPlayers: 12,
+      customization,
+    });
+  };
+
+  const handleLanJoinRoom = (code: string) => {
+    setLanError(null);
+    lanClient.joinRoom(code, customization);
+  };
+
+  const handleLanHostChangeConfig = (mode: GameMode, nextBots: number) => {
+    setSelectedMode(mode);
+    setBotCount(nextBots);
+    if (lanActiveRoom && lanActiveRoom.hostUid === lanClient.getClientId() && lanActiveRoom.status === 'waiting') {
+      lanClient.updateConfig(mode, nextBots);
+    }
+  };
+
+  const handleStartLanMatch = () => {
+    if (!lanActiveRoom || lanActiveRoom.hostUid !== lanClient.getClientId() || !engineRef.current) return;
+    if (isCoarsePointer) {
+      requestMobileFullscreen();
+    }
+    setLanError(null);
+    const spawns = engineRef.current.getSpawnConfig();
+    lanClient.startMatch({
+      mode: selectedMode,
+      botCount,
+      spawnPoints: spawns.spawnPoints,
+      seekerSpawn: spawns.seekerSpawn,
+    });
+  };
+
   const showTouch =
     hud.phase !== 'menu' &&
     hud.phase !== 'ended' &&
@@ -585,6 +749,9 @@ function ChasersApp() {
             : 'Action';
 
   const isOnlineHost = Boolean(activeRoom && user && activeRoom.hostUid === user.uid);
+  const isLanHost = Boolean(lanActiveRoom && lanActiveRoom.hostUid === lanClient.getClientId());
+  const inAnyRoom = Boolean(activeRoom || lanActiveRoom);
+  const isAnyHost = isOnlineHost || isLanHost;
 
   return (
     <div className="fixed inset-0 w-full h-full overflow-hidden bg-slate-950">
@@ -621,6 +788,23 @@ function ChasersApp() {
           onLeaveRoom={handleLeaveRoom}
           onStartOnlineMatch={handleStartOnlineMatch}
           onHostChangeConfig={handleHostChangeConfig}
+          playTab={playTab}
+          onPlayTabChange={handlePlayTabChange}
+          lanClientId={lanClient.getClientId()}
+          lanStatus={lanStatus}
+          lanInfo={lanInfo}
+          lanServerAddress={lanServerAddress}
+          lanActiveRoom={lanActiveRoom}
+          lanRoomPlayers={lanRoomPlayers}
+          lanOpenRooms={lanOpenRooms}
+          lanError={lanError}
+          onLanConnectAddress={handleLanConnectAddress}
+          onLanRefreshRooms={() => lanClient.listRooms()}
+          onLanCreateRoom={handleLanCreateRoom}
+          onLanJoinRoom={handleLanJoinRoom}
+          onLanLeaveRoom={handleLeaveLanRoom}
+          onLanStartMatch={handleStartLanMatch}
+          onLanHostChangeConfig={handleLanHostChangeConfig}
         />
       )}
 
@@ -708,11 +892,13 @@ function ChasersApp() {
       {matchResult && (
         <MatchResultsModal
           result={matchResult}
-          isOnline={Boolean(activeRoom)}
-          isHost={isOnlineHost}
+          isOnline={inAnyRoom}
+          isHost={isAnyHost}
           onPlayAgain={() => {
             if (activeRoom) {
               handleStartOnlineMatch();
+            } else if (lanActiveRoom) {
+              handleStartLanMatch();
             } else {
               startSoloMatch(matchResult.mode);
             }
