@@ -222,7 +222,10 @@ service cloud.firestore {
           && isValidId(playerId)
           && isSignedIn()
           && isValidRoomPlayer(incoming(), playerId)
-          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && (
+            exists(/databases/$(database)/documents/rooms/$(roomId))
+            || existsAfter(/databases/$(database)/documents/rooms/$(roomId))
+          )
           && incoming().updatedAt == request.time
           && (
             // Player joins as themselves
@@ -266,8 +269,8 @@ service cloud.firestore {
           && isValidId(playerId)
           && isSignedIn()
           && (
-            (!existing().isBot && playerId == request.auth.uid)
-            || isRoomHost(roomId)
+            isRoomHost(roomId)
+            || (resource != null && !existing().isBot && playerId == request.auth.uid)
           );
       }
 

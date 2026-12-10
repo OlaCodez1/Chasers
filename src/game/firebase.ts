@@ -260,9 +260,8 @@ export async function createOnlineRoom(params: {
   const roomPath = `rooms/${roomId}`;
 
   try {
-    const batch = writeBatch(db);
     const roomRef = doc(db, 'rooms', roomId);
-    batch.set(roomRef, {
+    await setDoc(roomRef, {
       roomId,
       hostUid: params.user.uid,
       hostName: sanitizeName(params.customization.name || params.user.displayName || 'Host', 24),
@@ -282,7 +281,7 @@ export async function createOnlineRoom(params: {
     });
 
     const hostPlayerRef = doc(db, 'rooms', roomId, 'players', params.user.uid);
-    batch.set(
+    await setDoc(
       hostPlayerRef,
       buildRoomPlayerPayload({
         uid: params.user.uid,
@@ -298,7 +297,6 @@ export async function createOnlineRoom(params: {
       })
     );
 
-    await batch.commit();
     return roomId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, roomPath);
@@ -348,22 +346,30 @@ export async function joinOnlineRoom(params: {
         playerCount: increment(1),
         updatedAt: serverTimestamp(),
       });
-    }
-    batch.set(
-      playerRef,
-      buildRoomPlayerPayload({
-        uid: params.user.uid,
-        isBot: false,
-        name: params.customization.name || params.user.displayName || 'Runner',
-        jacketColor: params.customization.jacketColor,
+      batch.set(
+        playerRef,
+        buildRoomPlayerPayload({
+          uid: params.user.uid,
+          isBot: false,
+          name: params.customization.name || params.user.displayName || 'Runner',
+          jacketColor: params.customization.jacketColor,
+          hatStyle: params.customization.hatStyle,
+          role: 'runner',
+          x: (Math.random() - 0.5) * 10,
+          y: 0,
+          z: 4 + (Math.random() - 0.5) * 4,
+          ready: true,
+        })
+      );
+    } else {
+      batch.update(playerRef, {
+        name: sanitizeName(params.customization.name || params.user.displayName || 'Runner', 20),
+        jacketColor: sanitizeHexColor(params.customization.jacketColor),
         hatStyle: params.customization.hatStyle,
-        role: 'runner',
-        x: (Math.random() - 0.5) * 10,
-        y: 0,
-        z: 4 + (Math.random() - 0.5) * 4,
         ready: true,
-      })
-    );
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
     return room;
   } catch (error) {
@@ -379,16 +385,18 @@ export async function leaveOnlineRoom(roomId: string, uid: string, isHost: boole
   try {
     const roomRef = doc(db, 'rooms', roomId);
     const playerRef = doc(db, 'rooms', roomId, 'players', uid);
+    const snap = await getDoc(roomRef);
+    if (!snap.exists() || snap.data().status === 'closed') return;
+
     if (isHost) {
       await updateDoc(roomRef, {
         status: 'closed',
         updatedAt: serverTimestamp(),
       });
     } else {
-      const snap = await getDoc(roomRef);
       const batch = writeBatch(db);
       batch.delete(playerRef);
-      if (snap.exists() && snap.data().status === 'waiting' && (snap.data().playerCount ?? 1) > 1) {
+      if (snap.data().status === 'waiting' && (snap.data().playerCount ?? 1) > 1) {
         batch.update(roomRef, {
           playerCount: increment(-1),
           updatedAt: serverTimestamp(),
@@ -437,6 +445,9 @@ export async function startOnlineMatchByHost(params: {
   const BOT_HATS: HatStyle[] = ['none', 'cap', 'beanie', 'headphones'];
 
   try {
+    const existingPlayersSnap = await getDocs(collection(db, 'rooms', roomId, 'players'));
+    const existingIds = new Set(existingPlayersSnap.docs.map((d) => d.id));
+
     const batch = writeBatch(db);
     const totalBots = clamp(botCount, 0, Math.max(0, 12 - humanPlayers.length));
     const totalEntities = humanPlayers.length + totalBots;
@@ -470,7 +481,7 @@ export async function startOnlineMatchByHost(params: {
       void sp;
     });
 
-    // Spawn or overwrite bot docs (bot_0 .. bot_{totalBots-1}) and delete extras
+    // Spawn or overwrite bot docs (bot_0 .. bot_{totalBots-1}) and delete extras only if present
     for (let b = 0; b < 8; b++) {
       const botId = `bot_${b}`;
       const botRef = doc(db, 'rooms', roomId, 'players', botId);
@@ -496,7 +507,7 @@ export async function startOnlineMatchByHost(params: {
             ready: true,
           })
         );
-      } else {
+      } else if (existingIds.has(botId)) {
         batch.delete(botRef);
       }
     }
