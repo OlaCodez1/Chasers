@@ -19,7 +19,7 @@ export function MatchResultsModal({
   const modeInfo = GAME_MODES.find((m) => m.id === result.mode)!;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/78 p-3 sm:p-4">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-4">
       <div className="mobile-scroll w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-slate-900 border border-white/15 p-5 sm:p-8 shadow-2xl text-slate-100">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-white/10">
           <div>
@@ -53,25 +53,36 @@ export function MatchResultsModal({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {result.actors.map((a) => (
-                <tr key={a.id} className={a.isPlayer ? 'bg-sky-500/12 font-semibold' : ''}>
-                  <td className="py-2.5 px-4 flex items-center gap-2.5">
-                    <span
-                      className="w-2.5 h-2.5 rounded-sm shrink-0"
-                      style={{ backgroundColor: a.color }}
-                    />
-                    <span className="truncate max-w-[120px]">
-                      {a.name} {a.isPlayer ? '(You)' : ''}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 capitalize text-slate-300">
-                    {a.frozen ? 'Frozen' : a.role}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-tabular">{a.tagsLanded}</td>
-                  <td className="py-2.5 px-3 text-right font-mono-tabular">{a.rescuesMade}</td>
-                  <td className="py-2.5 px-4 text-right font-mono-tabular">{a.survivedSec.toFixed(0)}s</td>
-                </tr>
-              ))}
+              {result.actors.map((a) => {
+                const isHunter = a.role === 'chaser' || a.role === 'seeker' || a.role === 'infected';
+                return (
+                  <tr key={a.id} className={a.isPlayer ? 'bg-sky-500/12 font-semibold' : ''}>
+                    <td className="py-2.5 px-4 flex items-center gap-2.5">
+                      <span
+                        className="w-2.5 h-2.5 rounded-sm shrink-0"
+                        style={{ backgroundColor: a.color }}
+                      />
+                      <span className="truncate max-w-[120px]">
+                        {a.name} {a.isPlayer ? '(You)' : ''}
+                      </span>
+                    </td>
+                    <td
+                      className={`py-2.5 px-3 capitalize font-medium ${
+                        a.frozen
+                          ? 'text-sky-300'
+                          : isHunter
+                            ? 'text-red-300'
+                            : 'text-slate-300'
+                      }`}
+                    >
+                      {a.frozen ? 'Frozen' : a.role}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono-tabular">{a.tagsLanded}</td>
+                    <td className="py-2.5 px-3 text-right font-mono-tabular">{a.rescuesMade}</td>
+                    <td className="py-2.5 px-4 text-right font-mono-tabular">{a.survivedSec.toFixed(0)}s</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

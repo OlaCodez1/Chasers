@@ -157,6 +157,9 @@ export interface HUDState {
   rescuesMade: number;
   pointerLocked: boolean;
   actionPrompt: string | null;
+  nearestEnemyDist: number | null;
+  nearestEnemyBearing: number | null;
+  enemyRoleLabel: string | null;
   minimapActors: MinimapActor[];
   notifications: NotificationItem[];
   isOnline?: boolean;

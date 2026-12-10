@@ -5,6 +5,9 @@ import { soundEngine } from './audio';
 import {
   CharacterActor,
   createCharacterActor,
+  disposeCharacterActor,
+  isEnemyRelativeTo,
+  isHunterRole,
   setActorDisguise,
   syncActorRoleVisuals,
   updateCharacterAnimation,
@@ -89,6 +92,8 @@ export class ChasersEngine {
   private isDraggingLook = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private menuSpinYaw = 0.25;
+  private isDraggingMenu = false;
 
   // Input state
   private keys: Record<string, boolean> = {};
@@ -260,6 +265,8 @@ export class ChasersEngine {
     window.addEventListener('mouseup', this.handleMouseUp);
     this.renderer.domElement.addEventListener('mousedown', this.handleCanvasMouseDown);
     this.renderer.domElement.addEventListener('touchstart', this.handleCanvasTouchStart, { passive: true });
+    this.renderer.domElement.addEventListener('touchmove', this.handleCanvasTouchMove, { passive: true });
+    this.renderer.domElement.addEventListener('touchend', this.handleMouseUp, { passive: true });
     this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -278,6 +285,8 @@ export class ChasersEngine {
     window.removeEventListener('mouseup', this.handleMouseUp);
     this.renderer.domElement.removeEventListener('mousedown', this.handleCanvasMouseDown);
     this.renderer.domElement.removeEventListener('touchstart', this.handleCanvasTouchStart);
+    this.renderer.domElement.removeEventListener('touchmove', this.handleCanvasTouchMove);
+    this.renderer.domElement.removeEventListener('touchend', this.handleMouseUp);
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
@@ -285,8 +294,20 @@ export class ChasersEngine {
 
   private handleContextMenu = (e: MouseEvent) => e.preventDefault();
 
-  private handleCanvasTouchStart = () => {
+  private handleCanvasTouchStart = (e: TouchEvent) => {
     soundEngine.unlock();
+    if (this.phase === 'menu' && e.touches.length > 0) {
+      this.isDraggingMenu = true;
+      this.lastPointerX = e.touches[0].clientX;
+    }
+  };
+
+  private handleCanvasTouchMove = (e: TouchEvent) => {
+    if (this.phase === 'menu' && this.isDraggingMenu && e.touches.length > 0) {
+      const dx = THREE.MathUtils.clamp(e.touches[0].clientX - this.lastPointerX, -90, 90);
+      this.lastPointerX = e.touches[0].clientX;
+      this.menuSpinYaw += dx * 0.015;
+    }
   };
 
   private handleResize = () => {
@@ -306,7 +327,13 @@ export class ChasersEngine {
 
   private handleCanvasMouseDown = (e: MouseEvent) => {
     soundEngine.unlock();
-    if (this.phase === 'menu' || this.phase === 'ended' || this.paused) return;
+    if (this.phase === 'menu') {
+      this.isDraggingMenu = true;
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+      return;
+    }
+    if (this.phase === 'ended' || this.paused) return;
 
     this.isDraggingLook = true;
     this.lastPointerX = e.clientX;
@@ -326,10 +353,19 @@ export class ChasersEngine {
 
   private handleMouseUp = () => {
     this.isDraggingLook = false;
+    this.isDraggingMenu = false;
   };
 
   private handleMouseMove = (e: MouseEvent) => {
-    if (this.phase === 'menu' || this.phase === 'ended' || this.paused) return;
+    if (this.phase === 'menu') {
+      if (this.isDraggingMenu) {
+        const dx = THREE.MathUtils.clamp(e.clientX - this.lastPointerX, -90, 90);
+        this.lastPointerX = e.clientX;
+        this.menuSpinYaw += dx * 0.012;
+      }
+      return;
+    }
+    if (this.phase === 'ended' || this.paused) return;
 
     let dx = 0;
     let dy = 0;
@@ -477,10 +513,18 @@ export class ChasersEngine {
 
   private clearActors(): void {
     for (const a of this.actors) {
+      disposeCharacterActor(a);
       this.scene.remove(a.root);
     }
     this.actors = [];
     this.player = null;
+  }
+
+  private syncAllActorVisuals(): void {
+    const localRole = this.player?.role ?? 'runner';
+    for (const a of this.actors) {
+      syncActorRoleVisuals(a, localRole, this.mode);
+    }
   }
 
   private addNotification(text: string, tone: NotificationItem['tone'] = 'info'): void {
@@ -596,6 +640,7 @@ export class ChasersEngine {
       this.scene.add(actor.root);
     }
 
+    this.syncAllActorVisuals();
     this.addNotification(`Starting ${info.title}!`, 'info');
     this.pushHUD();
   }
@@ -664,6 +709,7 @@ export class ChasersEngine {
     const activeIds = new Set(players.map((p) => p.uid));
     this.actors = this.actors.filter((a) => {
       if (!activeIds.has(a.id)) {
+        disposeCharacterActor(a);
         this.scene.remove(a.root);
         return false;
       }
@@ -755,6 +801,8 @@ export class ChasersEngine {
         }
       }
     }
+
+    this.syncAllActorVisuals();
 
     // Play incoming room events
     for (const evt of events) {
@@ -902,6 +950,7 @@ export class ChasersEngine {
     frozenAlly.thawTimer = 0.9;
     frozenAlly.tagImmunity = 2.0;
     rescuer.rescuesMade += 1;
+    this.syncAllActorVisuals();
     soundEngine.playRescue();
     const msg = `${rescuer.name} rescued ${frozenAlly.name}!`;
     this.addNotification(msg, 'success');
@@ -953,12 +1002,15 @@ export class ChasersEngine {
       this.tagActionCooldown = Math.max(0, this.tagActionCooldown - dt);
     }
 
-    // Menu Showcase: keep hero character (demo_0) framed up close with Fountain & School behind
+    // Menu Showcase: keep hero character (demo_0) framed cleanly above/beside the menu cards
     if (this.phase === 'menu') {
       for (const actor of this.actors) {
         if (actor.id === 'demo_0') {
           actor.velocity.set(0, 0, 0);
-          actor.yaw = Math.sin(this.globalTime * 0.45) * 0.32;
+          if (!this.isDraggingMenu) {
+            this.menuSpinYaw += dt * 0.35;
+          }
+          actor.yaw = this.menuSpinYaw;
           updateCharacterAnimation(actor, dt, this.globalTime);
         } else {
           const decision = computeBotDecision(actor, this.actors, this.world, 'tag', 'menu', this.world.arenaHalfSize, dt);
@@ -969,9 +1021,9 @@ export class ChasersEngine {
       const hero = this.actors[0];
       const hx = hero ? hero.position.x : 0;
       const hz = hero ? hero.position.z : 11.5;
-      const sway = Math.sin(this.globalTime * 0.35) * 0.85;
-      this.camera.position.set(hx + sway, 1.56, hz + 4.4);
-      this.camera.lookAt(hx, 0.38, hz);
+      const sway = Math.sin(this.globalTime * 0.35) * 0.48;
+      this.camera.position.set(hx + sway, 1.42, hz + 3.75);
+      this.camera.lookAt(hx, 0.32, hz);
       return;
     }
 
@@ -1463,27 +1515,27 @@ export class ChasersEngine {
       hunter.tagImmunity = 2.4;
       target.role = 'chaser';
       target.tagImmunity = 1.4;
-      syncActorRoleVisuals(hunter);
-      syncActorRoleVisuals(target);
+      this.syncAllActorVisuals();
       soundEngine.playTag();
       msg = `${hunter.name} tagged ${target.name}!`;
       tone = target.isPlayer ? 'danger' : 'warning';
     } else if (this.mode === 'freeze_tag') {
       target.frozen = true;
       target.freezeThawProgress = 0;
+      this.syncAllActorVisuals();
       soundEngine.playFreeze();
       msg = `${hunter.name} froze ${target.name}!`;
     } else if (this.mode === 'infection') {
       target.role = 'infected';
       target.tagImmunity = 1.2;
-      syncActorRoleVisuals(target);
+      this.syncAllActorVisuals();
       soundEngine.playTag();
       msg = `${target.name} was infected!`;
       tone = target.isPlayer ? 'danger' : 'warning';
     } else if (this.mode === 'hide_seek' || this.mode === 'prop_hunt') {
       target.role = 'eliminated';
       setActorDisguise(target, null);
-      syncActorRoleVisuals(target);
+      this.syncAllActorVisuals();
       soundEngine.playTag();
       msg = `${hunter.name} caught ${target.name}!`;
       tone = target.isPlayer ? 'danger' : 'info';
@@ -1699,6 +1751,43 @@ export class ChasersEngine {
     const frozenCount = runners.filter((a) => a.frozen).length;
     const chasersCount = this.actors.filter((a) => a.role === 'chaser' || a.role === 'seeker' || a.role === 'infected').length;
 
+    let nearestEnemyDist: number | null = null;
+    let nearestEnemyBearing: number | null = null;
+    let enemyRoleLabel: string | null = null;
+
+    if (p && p.role !== 'eliminated' && this.phase === 'playing') {
+      const camForwardX = -Math.sin(this.camYaw);
+      const camForwardZ = -Math.cos(this.camYaw);
+      const camForwardAngle = Math.atan2(camForwardX, camForwardZ);
+
+      for (const a of this.actors) {
+        if (a.isPlayer || a.role === 'eliminated') continue;
+        if (!isEnemyRelativeTo(a.role, p.role, this.mode)) continue;
+        if (this.mode === 'prop_hunt' && p.role === 'seeker' && a.disguiseProp) continue;
+
+        const d = p.position.distanceTo(a.position);
+        if (nearestEnemyDist === null || d < nearestEnemyDist) {
+          nearestEnemyDist = d;
+          const dx = a.position.x - p.position.x;
+          const dz = a.position.z - p.position.z;
+          const worldAngle = Math.atan2(dx, dz);
+          let rel = worldAngle - camForwardAngle;
+          while (rel > Math.PI) rel -= Math.PI * 2;
+          while (rel < -Math.PI) rel += Math.PI * 2;
+          nearestEnemyBearing = rel;
+          enemyRoleLabel = isHunterRole(a.role)
+            ? a.role === 'seeker'
+              ? 'Seeker'
+              : a.role === 'infected'
+                ? 'Infected'
+                : 'Chaser'
+            : a.role === 'contender'
+              ? 'Rival'
+              : 'Target';
+        }
+      }
+    }
+
     this.onHUDUpdate({
       phase: this.phase,
       mode: this.mode,
@@ -1726,6 +1815,9 @@ export class ChasersEngine {
       rescuesMade: p?.rescuesMade ?? 0,
       pointerLocked: this.pointerLocked,
       actionPrompt,
+      nearestEnemyDist,
+      nearestEnemyBearing,
+      enemyRoleLabel,
       minimapActors,
       notifications: this.notifications,
       isOnline: this.isOnline,

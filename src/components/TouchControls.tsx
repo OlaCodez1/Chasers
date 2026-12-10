@@ -208,10 +208,10 @@ export function TouchControls({ engineRef, actionLabel, hud }: TouchControlsProp
               setSprintBtnDown(false);
               syncSprint();
             }}
-            className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full border flex flex-col items-center justify-center text-[10px] font-bold active:scale-95 transition-transform ${
+            className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full border backdrop-blur-sm flex flex-col items-center justify-center text-[10px] font-bold active:scale-95 transition-transform shadow-lg ${
               sprintBtnDown
                 ? 'bg-emerald-400 border-emerald-200 text-slate-950'
-                : 'bg-slate-950/70 border-white/25 text-white'
+                : 'bg-slate-950/75 border-white/25 text-white'
             }`}
             aria-label="Sprint"
           >
@@ -226,7 +226,15 @@ export function TouchControls({ engineRef, actionLabel, hud }: TouchControlsProp
               engineRef.current?.unlockAudio();
               if (engineRef.current) engineRef.current.touchInput.actionPressed = true;
             }}
-            className="w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-amber-400/95 border-2 border-amber-200/80 text-xs font-extrabold text-slate-950 active:scale-95 transition-transform px-2 text-center shadow-lg"
+            className={`w-15 h-15 sm:w-16 sm:h-16 rounded-full border-2 text-xs font-extrabold active:scale-95 transition-transform px-2 text-center shadow-xl ${
+              actionLabel === 'Tag'
+                ? 'bg-red-500/95 border-red-200/80 text-white'
+                : actionLabel === 'Rescue'
+                  ? 'bg-emerald-400/95 border-emerald-200/80 text-slate-950'
+                  : actionLabel === 'Morph'
+                    ? 'bg-pink-400/95 border-pink-200/80 text-slate-950'
+                    : 'bg-amber-400/95 border-amber-200/80 text-slate-950'
+            }`}
           >
             {actionLabel}
           </button>
@@ -238,7 +246,7 @@ export function TouchControls({ engineRef, actionLabel, hud }: TouchControlsProp
               engineRef.current?.unlockAudio();
               if (engineRef.current) engineRef.current.touchInput.jumpPressed = true;
             }}
-            className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-sky-500/90 border-2 border-sky-200/80 flex flex-col items-center justify-center text-[11px] font-extrabold text-slate-950 active:scale-95 transition-transform shadow-lg"
+            className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-sky-500/92 border-2 border-sky-200/80 flex flex-col items-center justify-center text-[11px] font-extrabold text-slate-950 active:scale-95 transition-transform shadow-xl"
             aria-label="Jump"
           >
             <ArrowUp className="w-6 h-6 stroke-[2.75]" />
