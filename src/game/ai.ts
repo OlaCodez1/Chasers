@@ -49,15 +49,16 @@ export function computeBotDecision(
   bot.aiLastPos.copy(bot.position);
 
   let jump = false;
+  const roamBound = world.arenaHalfSize - 5;
   if (bot.aiStuckTimer > 0.55) {
     jump = bot.grounded;
     bot.aiRetargetTimer = 0;
     bot.aiStuckTimer = 0;
     const angle = Math.random() * Math.PI * 2;
     bot.aiWaypoint.set(
-      THREE.MathUtils.clamp(bot.position.x + Math.cos(angle) * 10, -34, 34),
+      THREE.MathUtils.clamp(bot.position.x + Math.cos(angle) * 10, -roamBound, roamBound),
       0,
-      THREE.MathUtils.clamp(bot.position.z + Math.sin(angle) * 10, -34, 34)
+      THREE.MathUtils.clamp(bot.position.z + Math.sin(angle) * 10, -roamBound, roamBound)
     );
   }
 
@@ -67,9 +68,9 @@ export function computeBotDecision(
       bot.aiRetargetTimer = 2.5 + Math.random() * 3;
       const spot = world.spawnPoints[Math.floor(Math.random() * world.spawnPoints.length)];
       bot.aiWaypoint.set(
-        THREE.MathUtils.clamp(spot.x + (Math.random() - 0.5) * 14, -32, 32),
+        THREE.MathUtils.clamp(spot.x + (Math.random() - 0.5) * 14, -roamBound, roamBound),
         0,
-        THREE.MathUtils.clamp(spot.z + (Math.random() - 0.5) * 14, -32, 32)
+        THREE.MathUtils.clamp(spot.z + (Math.random() - 0.5) * 14, -roamBound, roamBound)
       );
     }
     _steer.subVectors(bot.aiWaypoint, bot.position);
@@ -240,9 +241,9 @@ export function computeBotDecision(
         bot.aiRetargetTimer = 2.5 + Math.random() * 2.5;
         const spot = world.spawnPoints[Math.floor(Math.random() * world.spawnPoints.length)];
         bot.aiWaypoint.set(
-          THREE.MathUtils.clamp(spot.x + (Math.random() - 0.5) * 14, -32, 32),
+          THREE.MathUtils.clamp(spot.x + (Math.random() - 0.5) * 14, -roamBound, roamBound),
           0,
-          THREE.MathUtils.clamp(spot.z + (Math.random() - 0.5) * 14, -32, 32)
+          THREE.MathUtils.clamp(spot.z + (Math.random() - 0.5) * 14, -roamBound, roamBound)
         );
       }
       _steer.subVectors(bot.aiWaypoint, bot.position);

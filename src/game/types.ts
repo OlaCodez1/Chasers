@@ -20,6 +20,8 @@ export type PropType = 'crate' | 'cone' | 'bin' | 'bench' | 'bush';
 
 export type HatStyle = 'none' | 'cap' | 'beanie' | 'headphones';
 
+export type BodyStyle = 'masculine' | 'feminine';
+
 export type CameraMode = 'auto' | 'drag' | 'pointerlock';
 
 export interface GameSettings {
@@ -39,6 +41,7 @@ export interface PlayerCustomization {
   name: string;
   jacketColor: string;
   hatStyle: HatStyle;
+  bodyStyle: BodyStyle;
 }
 
 export interface GameModeInfo {
@@ -212,6 +215,7 @@ export interface RoomPlayerDoc {
   name: string;
   jacketColor: string;
   hatStyle: HatStyle;
+  bodyStyle?: BodyStyle;
   role: ActorRole;
   x: number;
   y: number;
@@ -257,4 +261,5 @@ export const DEFAULT_CUSTOMIZATION: PlayerCustomization = {
   name: 'Runner',
   jacketColor: '#2563EB',
   hatStyle: 'none',
+  bodyStyle: 'masculine',
 };

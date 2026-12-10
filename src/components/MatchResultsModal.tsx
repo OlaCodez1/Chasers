@@ -19,8 +19,8 @@ export function MatchResultsModal({
   const modeInfo = GAME_MODES.find((m) => m.id === result.mode)!;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/78 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-white/15 p-6 sm:p-8 shadow-2xl text-slate-100">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/78 p-3 sm:p-4">
+      <div className="mobile-scroll w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-slate-900 border border-white/15 p-5 sm:p-8 shadow-2xl text-slate-100">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-white/10">
           <div>
             <div className="text-xs font-semibold text-slate-400">
@@ -41,8 +41,8 @@ export function MatchResultsModal({
         </div>
 
         {/* Scoreboard Table */}
-        <div className="mt-5 overflow-hidden rounded-xl border border-white/10 bg-slate-950/60">
-          <table className="w-full text-left text-xs sm:text-sm">
+        <div className="mt-5 overflow-x-auto rounded-xl border border-white/10 bg-slate-950/60">
+          <table className="w-full min-w-[420px] text-left text-xs sm:text-sm">
             <thead>
               <tr className="border-b border-white/10 text-slate-400">
                 <th className="py-2.5 px-4 font-medium">Player</th>

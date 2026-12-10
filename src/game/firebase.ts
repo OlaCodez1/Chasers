@@ -28,6 +28,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   ActorRole,
+  BodyStyle,
   GAME_MODES,
   GameMode,
   HatStyle,
@@ -113,8 +114,16 @@ export function subscribeAuth(cb: (user: User | null) => void): () => void {
 }
 
 export async function signInWithGoogle(): Promise<User> {
-  const res = await signInWithPopup(auth, googleProvider);
-  return res.user;
+  try {
+    const res = await signInWithPopup(auth, googleProvider);
+    return res.user;
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'auth/popup-blocked') {
+      throw new Error('Pop-up was blocked by your browser. Please allow pop-ups to sign in with Google.');
+    }
+    throw err;
+  }
 }
 
 export async function signOutUser(): Promise<void> {
@@ -134,6 +143,10 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Number.isFinite(v) ? v : 0));
 }
 
+function sanitizeBodyStyle(style?: BodyStyle): BodyStyle {
+  return style === 'feminine' ? 'feminine' : 'masculine';
+}
+
 export async function syncUserProfileOnLogin(
   user: User,
   customization: PlayerCustomization,
@@ -149,6 +162,7 @@ export async function syncUserProfileOnLogin(
         displayName: sanitizeName(customization.name || user.displayName || 'Runner', 20),
         jacketColor: sanitizeHexColor(customization.jacketColor),
         hatStyle: customization.hatStyle,
+        bodyStyle: sanitizeBodyStyle(customization.bodyStyle),
         matchesPlayed: clamp(localStats.matchesPlayed, 0, 1000000),
         wins: clamp(localStats.wins, 0, 1000000),
         tagsLanded: clamp(localStats.tagsLanded, 0, 1000000),
@@ -185,6 +199,7 @@ export async function saveUserMatchStats(
         displayName: sanitizeName(customization.name || user.displayName || 'Runner', 20),
         jacketColor: sanitizeHexColor(customization.jacketColor),
         hatStyle: customization.hatStyle,
+        bodyStyle: sanitizeBodyStyle(customization.bodyStyle),
         matchesPlayed: clamp(stats.matchesPlayed, 0, 1000000),
         wins: clamp(stats.wins, 0, 1000000),
         tagsLanded: clamp(stats.tagsLanded, 0, 1000000),
@@ -213,6 +228,7 @@ export function buildRoomPlayerPayload(params: {
   name: string;
   jacketColor: string;
   hatStyle: HatStyle;
+  bodyStyle?: BodyStyle;
   role: ActorRole;
   x?: number;
   y?: number;
@@ -225,6 +241,7 @@ export function buildRoomPlayerPayload(params: {
     name: sanitizeName(params.name, 20),
     jacketColor: sanitizeHexColor(params.jacketColor),
     hatStyle: params.hatStyle,
+    bodyStyle: sanitizeBodyStyle(params.bodyStyle),
     role: params.role,
     x: clamp(params.x ?? 0, -49, 49),
     y: clamp(params.y ?? 0, -4, 39),
@@ -289,6 +306,7 @@ export async function createOnlineRoom(params: {
         name: params.customization.name || params.user.displayName || 'Host',
         jacketColor: params.customization.jacketColor,
         hatStyle: params.customization.hatStyle,
+        bodyStyle: params.customization.bodyStyle,
         role: 'runner',
         x: 0,
         y: 0,
@@ -354,6 +372,7 @@ export async function joinOnlineRoom(params: {
           name: params.customization.name || params.user.displayName || 'Runner',
           jacketColor: params.customization.jacketColor,
           hatStyle: params.customization.hatStyle,
+          bodyStyle: params.customization.bodyStyle,
           role: 'runner',
           x: (Math.random() - 0.5) * 10,
           y: 0,
@@ -366,6 +385,7 @@ export async function joinOnlineRoom(params: {
         name: sanitizeName(params.customization.name || params.user.displayName || 'Runner', 20),
         jacketColor: sanitizeHexColor(params.customization.jacketColor),
         hatStyle: params.customization.hatStyle,
+        bodyStyle: sanitizeBodyStyle(params.customization.bodyStyle),
         ready: true,
         updatedAt: serverTimestamp(),
       });
@@ -443,6 +463,16 @@ export async function startOnlineMatchByHost(params: {
   const BOT_NAMES = ['Maya', 'Leo', 'Sam', 'Zoe', 'Kai', 'Nora', 'Toby', 'Aria'];
   const BOT_COLORS = ['#0EA5E9', '#8B5CF6', '#EC4899', '#16A34A', '#EAB308', '#DC2626', '#6366F1', '#06B6D4'];
   const BOT_HATS: HatStyle[] = ['none', 'cap', 'beanie', 'headphones'];
+  const BOT_STYLES: BodyStyle[] = [
+    'feminine',
+    'masculine',
+    'masculine',
+    'feminine',
+    'masculine',
+    'feminine',
+    'masculine',
+    'feminine',
+  ];
 
   try {
     const existingPlayersSnap = await getDocs(collection(db, 'rooms', roomId, 'players'));
@@ -500,6 +530,7 @@ export async function startOnlineMatchByHost(params: {
             name: BOT_NAMES[b % BOT_NAMES.length],
             jacketColor: BOT_COLORS[b % BOT_COLORS.length],
             hatStyle: BOT_HATS[b % BOT_HATS.length],
+            bodyStyle: BOT_STYLES[b % BOT_STYLES.length],
             role,
             x: sp.x + (Math.random() - 0.5) * 1.4,
             y: sp.y,
@@ -626,6 +657,7 @@ export async function syncOwnRoomAppearance(
       name: sanitizeName(customization.name, 20),
       jacketColor: sanitizeHexColor(customization.jacketColor),
       hatStyle: customization.hatStyle,
+      bodyStyle: sanitizeBodyStyle(customization.bodyStyle),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Maximize2, Minimize2 } from 'lucide-react';
 import { GameMode, MinimapActor } from '../game/types';
 import { MapRect } from '../game/world';
@@ -38,7 +38,17 @@ export function Minimap({
   onToggleSize,
 }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pxSize = size === 'md' ? 160 : 120;
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsNarrow(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const pxSize = isNarrow ? (size === 'md' ? 112 : 88) : size === 'md' ? 160 : 120;
 
   useEffect(() => {
     if (!visible) return;

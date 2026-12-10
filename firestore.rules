@@ -36,6 +36,10 @@ service cloud.firestore {
       return hat in ['cap', 'beanie', 'headphones', 'none'];
     }
 
+    function isValidBodyStyle(style) {
+      return style in ['masculine', 'feminine'];
+    }
+
     function isValidMode(mode) {
       return mode in ['tag', 'freeze_tag', 'hide_seek', 'infection', 'prop_hunt', 'last_standing'];
     }
@@ -51,11 +55,12 @@ service cloud.firestore {
     // Entity Validators
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'matchesPlayed', 'wins', 'tagsLanded', 'rescuesMade', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'jacketColor', 'hatStyle', 'matchesPlayed', 'wins', 'tagsLanded', 'rescuesMade', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'jacketColor', 'hatStyle', 'bodyStyle', 'matchesPlayed', 'wins', 'tagsLanded', 'rescuesMade', 'updatedAt'])
         && data.uid == userId
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 20
         && (!('jacketColor' in data) || isValidHexColor(data.jacketColor))
         && (!('hatStyle' in data) || isValidHat(data.hatStyle))
+        && (!('bodyStyle' in data) || isValidBodyStyle(data.bodyStyle))
         && data.matchesPlayed is number && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
         && data.wins is number && data.wins >= 0 && data.wins <= 1000000
         && data.tagsLanded is number && data.tagsLanded >= 0 && data.tagsLanded <= 1000000
@@ -101,7 +106,7 @@ service cloud.firestore {
           'timeAsChaser', 'survivedSec', 'ready', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'isBot', 'name', 'jacketColor', 'hatStyle', 'role',
+          'uid', 'isBot', 'name', 'jacketColor', 'hatStyle', 'bodyStyle', 'role',
           'x', 'y', 'z', 'vx', 'vz', 'yaw',
           'sprinting', 'crouching', 'grounded', 'frozen', 'propLocked',
           'disguiseProp', 'freezeThawProgress', 'tagsLanded', 'rescuesMade',
@@ -112,6 +117,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 20
         && isValidHexColor(data.jacketColor)
         && isValidHat(data.hatStyle)
+        && (!('bodyStyle' in data) || isValidBodyStyle(data.bodyStyle))
         && isValidRole(data.role)
         && data.x is number && data.x >= -50 && data.x <= 50
         && data.y is number && data.y >= -5 && data.y <= 40
@@ -248,7 +254,7 @@ service cloud.firestore {
             (!existing().isBot
               && playerId == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly([
-                'name', 'jacketColor', 'hatStyle',
+                'name', 'jacketColor', 'hatStyle', 'bodyStyle',
                 'x', 'y', 'z', 'vx', 'vz', 'yaw',
                 'sprinting', 'crouching', 'grounded', 'propLocked',
                 'disguiseProp', 'ready', 'updatedAt'

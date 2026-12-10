@@ -1,42 +1,31 @@
 import { useRef, useState } from 'react';
+import { ArrowUp, Footprints, Lock, RefreshCw, Shield } from 'lucide-react';
 import { ChasersEngine } from '../game/engine';
+import { HUDState } from '../game/types';
 
 interface TouchControlsProps {
   engineRef: React.RefObject<ChasersEngine | null>;
   actionLabel: string;
+  hud: HUDState;
 }
 
-export function TouchControls({ engineRef, actionLabel }: TouchControlsProps) {
+export function TouchControls({ engineRef, actionLabel, hud }: TouchControlsProps) {
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const [sprintBtnDown, setSprintBtnDown] = useState(false);
+
   const joyPointerId = useRef<number | null>(null);
   const joyOrigin = useRef({ x: 0, y: 0 });
+  const joySprintRef = useRef(false);
+  const btnSprintRef = useRef(false);
+
   const lookPointerId = useRef<number | null>(null);
   const lookLast = useRef({ x: 0, y: 0 });
 
-  const maxRadius = 44;
+  const maxRadius = 40;
 
-  const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    joyPointerId.current = e.pointerId;
-    const rect = e.currentTarget.getBoundingClientRect();
-    joyOrigin.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    updateJoy(e.clientX, e.clientY);
-  };
-
-  const onJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (joyPointerId.current !== e.pointerId) return;
-    updateJoy(e.clientX, e.clientY);
-  };
-
-  const onJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (joyPointerId.current !== e.pointerId) return;
-    joyPointerId.current = null;
-    setKnob({ x: 0, y: 0, active: false });
+  const syncSprint = () => {
     if (engineRef.current) {
-      engineRef.current.touchInput.moveX = 0;
-      engineRef.current.touchInput.moveZ = 0;
-      engineRef.current.touchInput.sprint = false;
+      engineRef.current.touchInput.sprint = joySprintRef.current || btnSprintRef.current;
     }
   };
 
@@ -53,11 +42,40 @@ export function TouchControls({ engineRef, actionLabel }: TouchControlsProps) {
     if (engineRef.current) {
       engineRef.current.touchInput.moveX = kx / maxRadius;
       engineRef.current.touchInput.moveZ = ky / maxRadius;
-      engineRef.current.touchInput.sprint = dist > maxRadius * 0.85;
+      joySprintRef.current = dist > maxRadius * 0.85;
+      syncSprint();
+    }
+  };
+
+  const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    engineRef.current?.unlockAudio();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    joyPointerId.current = e.pointerId;
+    const rect = e.currentTarget.getBoundingClientRect();
+    joyOrigin.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    updateJoy(e.clientX, e.clientY);
+  };
+
+  const onJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (joyPointerId.current !== e.pointerId) return;
+    updateJoy(e.clientX, e.clientY);
+  };
+
+  const onJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (joyPointerId.current !== e.pointerId) return;
+    joyPointerId.current = null;
+    joySprintRef.current = false;
+    setKnob({ x: 0, y: 0, active: false });
+    if (engineRef.current) {
+      engineRef.current.touchInput.moveX = 0;
+      engineRef.current.touchInput.moveZ = 0;
+      syncSprint();
     }
   };
 
   const onLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    engineRef.current?.unlockAudio();
     lookPointerId.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId);
     lookLast.current = { x: e.clientX, y: e.clientY };
@@ -68,7 +86,7 @@ export function TouchControls({ engineRef, actionLabel }: TouchControlsProps) {
     const dx = e.clientX - lookLast.current.x;
     const dy = e.clientY - lookLast.current.y;
     lookLast.current = { x: e.clientX, y: e.clientY };
-    engineRef.current?.applyCameraDelta(dx * 1.4, dy * 1.4);
+    engineRef.current?.applyCameraDelta(dx * 1.45, dy * 1.45);
   };
 
   const onLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -77,15 +95,18 @@ export function TouchControls({ engineRef, actionLabel }: TouchControlsProps) {
     }
   };
 
+  const showPropControls = hud.mode === 'prop_hunt' && hud.playerRole === 'hider' && !hud.playerFrozen;
+  const showCrouch = !hud.playerFrozen && hud.playerRole !== 'eliminated';
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 select-none">
-      {/* Right half drag-look surface */}
+    <div className="pointer-events-none fixed inset-0 z-20 select-none touch-none">
+      {/* Right half drag-look surface (sits behind action buttons) */}
       <div
         onPointerDown={onLookDown}
         onPointerMove={onLookMove}
         onPointerUp={onLookUp}
         onPointerCancel={onLookUp}
-        className="pointer-events-auto absolute right-0 top-16 bottom-28 left-1/2"
+        className="pointer-events-auto absolute right-0 top-0 bottom-0 left-[40%] touch-none"
       />
 
       {/* Left Virtual Thumbstick */}
@@ -94,56 +115,135 @@ export function TouchControls({ engineRef, actionLabel }: TouchControlsProps) {
         onPointerMove={onJoyMove}
         onPointerUp={onJoyUp}
         onPointerCancel={onJoyUp}
-        className="pointer-events-auto absolute bottom-8 left-7 w-32 h-32 rounded-full bg-slate-950/60 border-2 border-white/25 flex items-center justify-center touch-none"
+        className="pointer-events-auto absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] sm:bottom-8 sm:left-8 w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-slate-950/55 border-2 border-white/25 flex items-center justify-center touch-none shadow-lg"
       >
         <div
           style={{
             transform: `translate(${knob.x}px, ${knob.y}px)`,
           }}
-          className={`w-14 h-14 rounded-full border-2 border-white/70 transition-colors ${
-            knob.active ? 'bg-sky-400/80' : 'bg-white/30'
+          className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full border-2 border-white/80 transition-colors ${
+            knob.active ? 'bg-sky-400/85' : 'bg-white/30'
           }`}
         />
       </div>
 
       {/* Right Action Cluster */}
-      <div className="pointer-events-auto absolute bottom-8 right-7 flex items-end gap-3">
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            if (engineRef.current) engineRef.current.touchInput.sprint = true;
-          }}
-          onPointerUp={() => {
-            if (engineRef.current) engineRef.current.touchInput.sprint = false;
-          }}
-          onPointerCancel={() => {
-            if (engineRef.current) engineRef.current.touchInput.sprint = false;
-          }}
-          className="w-14 h-14 rounded-full bg-slate-950/75 border border-white/25 text-xs font-semibold text-white active:scale-95 transition-transform"
-        >
-          Sprint
-        </button>
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            if (engineRef.current) engineRef.current.touchInput.actionPressed = true;
-          }}
-          className="w-16 h-16 rounded-full bg-amber-500/90 border border-amber-200/60 text-xs font-bold text-slate-950 active:scale-95 transition-transform px-2 text-center"
-        >
-          {actionLabel}
-        </button>
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            if (engineRef.current) engineRef.current.touchInput.jumpPressed = true;
-          }}
-          className="w-16 h-16 rounded-full bg-sky-500/90 border border-sky-200/60 text-xs font-bold text-slate-950 active:scale-95 transition-transform"
-        >
-          Jump
-        </button>
+      <div className="pointer-events-auto absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] sm:bottom-8 sm:right-8 flex flex-col items-end gap-2 touch-none z-10">
+        {/* Contextual secondary controls (Crouch + Prop Hunt Cycle/Lock) */}
+        <div className="flex items-center gap-2">
+          {showPropControls && (
+            <>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  engineRef.current?.unlockAudio();
+                  engineRef.current?.cyclePlayerProp();
+                }}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-slate-950/80 border border-white/25 text-[11px] font-semibold text-white active:scale-95"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Prop</span>
+              </button>
+              {hud.playerProp && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    engineRef.current?.unlockAudio();
+                    engineRef.current?.togglePropLock();
+                  }}
+                  className={`flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold active:scale-95 ${
+                    hud.propLocked
+                      ? 'bg-pink-500 border-pink-300 text-slate-950'
+                      : 'bg-slate-950/80 border-white/25 text-white'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{hud.propLocked ? 'Locked' : 'Lock'}</span>
+                </button>
+              )}
+            </>
+          )}
+
+          {showCrouch && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                engineRef.current?.unlockAudio();
+                engineRef.current?.togglePlayerCrouch();
+              }}
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold active:scale-95 ${
+                hud.playerCrouching
+                  ? 'bg-violet-500 border-violet-300 text-white'
+                  : 'bg-slate-950/80 border-white/25 text-slate-100'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>{hud.playerCrouching ? 'Standing' : 'Crouch'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Primary Circular Touch Buttons (Spec-sheet style) */}
+        <div className="flex items-end gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              engineRef.current?.unlockAudio();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              btnSprintRef.current = true;
+              setSprintBtnDown(true);
+              syncSprint();
+            }}
+            onPointerUp={() => {
+              btnSprintRef.current = false;
+              setSprintBtnDown(false);
+              syncSprint();
+            }}
+            onPointerCancel={() => {
+              btnSprintRef.current = false;
+              setSprintBtnDown(false);
+              syncSprint();
+            }}
+            className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full border flex flex-col items-center justify-center text-[10px] font-bold active:scale-95 transition-transform ${
+              sprintBtnDown
+                ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                : 'bg-slate-950/70 border-white/25 text-white'
+            }`}
+            aria-label="Sprint"
+          >
+            <Footprints className="w-4 h-4" />
+            <span>Sprint</span>
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              engineRef.current?.unlockAudio();
+              if (engineRef.current) engineRef.current.touchInput.actionPressed = true;
+            }}
+            className="w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-amber-400/95 border-2 border-amber-200/80 text-xs font-extrabold text-slate-950 active:scale-95 transition-transform px-2 text-center shadow-lg"
+          >
+            {actionLabel}
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              engineRef.current?.unlockAudio();
+              if (engineRef.current) engineRef.current.touchInput.jumpPressed = true;
+            }}
+            className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-sky-500/90 border-2 border-sky-200/80 flex flex-col items-center justify-center text-[11px] font-extrabold text-slate-950 active:scale-95 transition-transform shadow-lg"
+            aria-label="Jump"
+          >
+            <ArrowUp className="w-6 h-6 stroke-[2.75]" />
+          </button>
+        </div>
       </div>
     </div>
   );

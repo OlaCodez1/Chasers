@@ -1,0 +1,17 @@
+{
+  "name": "Chasers — 3D Party Tag",
+  "short_name": "Chasers",
+  "description": "3D Party Tag, Freeze Tag, Hide & Seek, Infection, Prop Hunt, and Last Player Standing.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

@@ -42,6 +42,16 @@ const _raycaster = new THREE.Raycaster();
 const BOT_NAMES = ['Maya', 'Leo', 'Sam', 'Zoe', 'Kai', 'Nora', 'Toby', 'Aria'];
 const BOT_COLORS = ['#0EA5E9', '#8B5CF6', '#EC4899', '#16A34A', '#EAB308', '#DC2626', '#6366F1', '#06B6D4'];
 const BOT_HATS: ('none' | 'cap' | 'beanie' | 'headphones')[] = ['none', 'cap', 'beanie', 'headphones'];
+const BOT_STYLES: ('masculine' | 'feminine')[] = [
+  'feminine',
+  'masculine',
+  'masculine',
+  'feminine',
+  'masculine',
+  'feminine',
+  'masculine',
+  'feminine',
+];
 
 export interface TouchInputState {
   moveX: number;
@@ -59,6 +69,7 @@ export class ChasersEngine {
   private world: SchoolWorld;
   private keyLight: THREE.DirectionalLight;
   private isSoftwareGl: boolean;
+  private resizeObserver: ResizeObserver | null = null;
 
   private actors: CharacterActor[] = [];
   private player: CharacterActor | null = null;
@@ -183,21 +194,21 @@ export class ChasersEngine {
     this.camera = new THREE.PerspectiveCamera(64, aspect, 0.15, 240);
 
     // 3-Point Warm Sunlit Outdoor Rig
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x4d7c0f, 0.92);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x4d7c0f, 0.94);
     this.scene.add(hemi);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff3d1, 1.55);
-    this.keyLight.position.set(34, 48, 28);
+    this.keyLight = new THREE.DirectionalLight(0xffefd1, 1.6);
+    this.keyLight.position.set(38, 52, 34);
     this.keyLight.castShadow = !this.isSoftwareGl && this.settings.shadows;
     this.keyLight.shadow.mapSize.width = 2048;
     this.keyLight.shadow.mapSize.height = 2048;
-    const d = 44;
+    const d = 50;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
     this.keyLight.shadow.camera.near = 2;
-    this.keyLight.shadow.camera.far = 135;
+    this.keyLight.shadow.camera.far = 145;
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.025;
     this.scene.add(this.keyLight);
@@ -209,14 +220,16 @@ export class ChasersEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.world = createSchoolWorld(maxAniso);
     this.scene.add(this.world.root);
+    this.stormRadius = this.world.arenaHalfSize - 1;
 
     // Freeze Storm particle cloud
-    const pCount = 260;
+    const pCount = 280;
+    const pSpan = this.world.arenaHalfSize * 2;
     this.stormParticlePos = new Float32Array(pCount * 3);
     for (let i = 0; i < pCount; i++) {
-      this.stormParticlePos[i * 3] = (Math.random() - 0.5) * 76;
+      this.stormParticlePos[i * 3] = (Math.random() - 0.5) * pSpan;
       this.stormParticlePos[i * 3 + 1] = Math.random() * 14;
-      this.stormParticlePos[i * 3 + 2] = (Math.random() - 0.5) * 76;
+      this.stormParticlePos[i * 3 + 2] = (Math.random() - 0.5) * pSpan;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(this.stormParticlePos, 3));
@@ -238,27 +251,43 @@ export class ChasersEngine {
 
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     document.addEventListener('mousemove', this.handleMouseMove);
     window.addEventListener('mouseup', this.handleMouseUp);
     this.renderer.domElement.addEventListener('mousedown', this.handleCanvasMouseDown);
+    this.renderer.domElement.addEventListener('touchstart', this.handleCanvasTouchStart, { passive: true });
     this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
   }
 
   private unbindEvents(): void {
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     document.removeEventListener('mousemove', this.handleMouseMove);
     window.removeEventListener('mouseup', this.handleMouseUp);
     this.renderer.domElement.removeEventListener('mousedown', this.handleCanvasMouseDown);
+    this.renderer.domElement.removeEventListener('touchstart', this.handleCanvasTouchStart);
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
   }
 
   private handleContextMenu = (e: MouseEvent) => e.preventDefault();
+
+  private handleCanvasTouchStart = () => {
+    soundEngine.unlock();
+  };
 
   private handleResize = () => {
     if (this.destroyed) return;
@@ -266,6 +295,7 @@ export class ChasersEngine {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h);
   };
 
@@ -282,7 +312,8 @@ export class ChasersEngine {
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
 
-    if (e.button === 0) {
+    const isCoarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (e.button === 0 && !isCoarse) {
       if (this.pointerLocked) {
         this.performPlayerAction(true);
       } else if (this.settings.cameraMode === 'pointerlock') {
@@ -325,6 +356,37 @@ export class ChasersEngine {
     const sensY = 0.0028 * this.settings.sensitivityY * (this.settings.invertY ? -1 : 1);
     this.targetCamYaw -= dx * sensX;
     this.targetCamPitch = THREE.MathUtils.clamp(this.targetCamPitch + dy * sensY, -0.35, 1.05);
+  }
+
+  public unlockAudio(): void {
+    soundEngine.unlock();
+  }
+
+  public togglePlayerCrouch(): void {
+    if (this.phase === 'menu' || this.phase === 'ended' || this.paused) return;
+    if (this.player && !this.player.frozen) {
+      this.player.crouching = !this.player.crouching;
+      soundEngine.playClick();
+      this.pushHUD();
+    }
+  }
+
+  public cyclePlayerProp(): void {
+    if (this.phase === 'menu' || this.phase === 'ended' || this.paused) return;
+    if (this.mode === 'prop_hunt') {
+      this.cyclePlayerDisguise();
+      this.pushHUD();
+    }
+  }
+
+  public togglePropLock(): void {
+    if (this.phase === 'menu' || this.phase === 'ended' || this.paused) return;
+    if (this.player && this.player.disguiseProp) {
+      this.player.propLocked = !this.player.propLocked;
+      this.player.propLockedYaw = this.player.yaw;
+      soundEngine.playClick();
+      this.pushHUD();
+    }
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -441,7 +503,7 @@ export class ChasersEngine {
     for (let i = 0; i < 6; i++) {
       const spawn =
         i === 0
-          ? new THREE.Vector3(0, 0, 12.5)
+          ? new THREE.Vector3(0, 0, 11.5)
           : this.world.spawnPoints[i % this.world.spawnPoints.length].clone();
       const actor = createCharacterActor({
         id: `demo_${i}`,
@@ -449,6 +511,7 @@ export class ChasersEngine {
         isPlayer: i === 0,
         color: i === 0 ? this.customization.jacketColor : BOT_COLORS[i],
         hatStyle: i === 0 ? this.customization.hatStyle : BOT_HATS[i % BOT_HATS.length],
+        bodyStyle: i === 0 ? this.customization.bodyStyle : BOT_STYLES[i % BOT_STYLES.length],
         role: i === 1 ? 'chaser' : 'runner',
         spawnPos: spawn,
       });
@@ -481,7 +544,7 @@ export class ChasersEngine {
     this.phase = 'countdown';
     this.stormActive = false;
     this.freezeStormTriggered = false;
-    this.stormRadius = 37;
+    this.stormRadius = this.world.arenaHalfSize - 1;
     this.tagActionCooldown = 0;
 
     this.world.stormRing.visible = mode === 'last_standing';
@@ -516,6 +579,7 @@ export class ChasersEngine {
         isPlayer,
         color: isPlayer ? this.customization.jacketColor : BOT_COLORS[(i - 1) % BOT_COLORS.length],
         hatStyle: isPlayer ? this.customization.hatStyle : BOT_HATS[i % BOT_HATS.length],
+        bodyStyle: isPlayer ? this.customization.bodyStyle : BOT_STYLES[(i - 1) % BOT_STYLES.length],
         role,
         spawnPos: spawn,
       });
@@ -557,7 +621,7 @@ export class ChasersEngine {
     this.matchElapsed = 0;
     this.phase = room.status === 'waiting' || room.status === 'closed' ? 'countdown' : room.status;
     this.stormActive = room.stormActive;
-    this.stormRadius = room.stormRadius || 37;
+    this.stormRadius = room.stormRadius || this.world.arenaHalfSize - 1;
     this.freezeStormTriggered = room.stormActive;
     this.tagActionCooldown = 0;
 
@@ -629,6 +693,7 @@ export class ChasersEngine {
           isRemote: !isLocal && !isBotOwnedByHost,
           color: rp.jacketColor,
           hatStyle: rp.hatStyle,
+          bodyStyle: rp.bodyStyle ?? (isLocal ? this.customization.bodyStyle : 'masculine'),
           role: rp.role,
           spawnPos: initPos,
         });
@@ -888,25 +953,25 @@ export class ChasersEngine {
       this.tagActionCooldown = Math.max(0, this.tagActionCooldown - dt);
     }
 
-    // Menu Showcase: keep hero character (demo_0) framed up close while bots play behind
+    // Menu Showcase: keep hero character (demo_0) framed up close with Fountain & School behind
     if (this.phase === 'menu') {
       for (const actor of this.actors) {
         if (actor.id === 'demo_0') {
           actor.velocity.set(0, 0, 0);
-          actor.yaw = Math.sin(this.globalTime * 0.45) * 0.35;
+          actor.yaw = Math.sin(this.globalTime * 0.45) * 0.32;
           updateCharacterAnimation(actor, dt, this.globalTime);
         } else {
-          const decision = computeBotDecision(actor, this.actors, this.world, 'tag', 'menu', 38, dt);
+          const decision = computeBotDecision(actor, this.actors, this.world, 'tag', 'menu', this.world.arenaHalfSize, dt);
           this.applyActorPhysics(actor, decision.moveX, decision.moveZ, false, decision.jump, false, dt);
           updateCharacterAnimation(actor, dt, this.globalTime);
         }
       }
       const hero = this.actors[0];
       const hx = hero ? hero.position.x : 0;
-      const hz = hero ? hero.position.z : 12.5;
-      const sway = Math.sin(this.globalTime * 0.35) * 0.75;
-      this.camera.position.set(hx + sway, 1.48, hz + 4.3);
-      this.camera.lookAt(hx, 0.28, hz);
+      const hz = hero ? hero.position.z : 11.5;
+      const sway = Math.sin(this.globalTime * 0.35) * 0.85;
+      this.camera.position.set(hx + sway, 1.56, hz + 4.4);
+      this.camera.lookAt(hx, 0.38, hz);
       return;
     }
 
@@ -998,10 +1063,11 @@ export class ChasersEngine {
 
       if (this.stormParticles.visible) {
         const arr = this.stormParticlePos;
+        const half = this.world.arenaHalfSize;
         for (let i = 0; i < arr.length; i += 3) {
           arr[i] += dt * 7;
           arr[i + 1] -= dt * 4.5;
-          if (arr[i] > 38) arr[i] = -38;
+          if (arr[i] > half) arr[i] = -half;
           if (arr[i + 1] < 0) arr[i + 1] = 14;
         }
         this.stormParticles.geometry.attributes.position.needsUpdate = true;
@@ -1009,7 +1075,7 @@ export class ChasersEngine {
 
       if (this.mode === 'last_standing' && (!this.isOnline || this.onlineIsHost)) {
         const progress = 1 - this.timeRemaining / info.durationSec;
-        this.stormRadius = THREE.MathUtils.lerp(37, 7.5, progress);
+        this.stormRadius = THREE.MathUtils.lerp(this.world.arenaHalfSize - 1, 7.5, progress);
         this.world.stormRing.scale.set(this.stormRadius, this.stormRadius, 1);
         this.world.stormField.scale.set(this.stormRadius, 1, this.stormRadius);
       }

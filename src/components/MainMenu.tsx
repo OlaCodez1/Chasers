@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { User } from 'firebase/auth';
-import { HelpCircle, Play, Settings, X } from 'lucide-react';
+import { HelpCircle, Maximize2, Minimize2, Play, Settings, X } from 'lucide-react';
 import {
+  BodyStyle,
   GAME_MODES,
   GameMode,
   HatStyle,
@@ -24,6 +25,9 @@ interface MainMenuProps {
   openRooms: RoomDoc[];
   onlineLoading: boolean;
   onlineError: string | null;
+  isFullscreen?: boolean;
+  canFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onSelectMode: (mode: GameMode) => void;
   onBotCountChange: (count: number) => void;
   onCustomizationChange: (next: PlayerCustomization) => void;
@@ -42,10 +46,14 @@ interface MainMenuProps {
 // 5 Spec Sheet Color Variants + extras
 const JACKET_SWATCHES = ['#2563EB', '#DC2626', '#7C3AED', '#16A34A', '#EAB308', '#0EA5E9', '#EC4899'];
 const HAT_OPTIONS: { id: HatStyle; label: string }[] = [
-  { id: 'none', label: 'Spiky Hair' },
+  { id: 'none', label: 'Hair Only' },
   { id: 'cap', label: 'Cap' },
   { id: 'beanie', label: 'Beanie' },
   { id: 'headphones', label: 'Headset' },
+];
+const BODY_OPTIONS: { id: BodyStyle; label: string }[] = [
+  { id: 'masculine', label: 'Masculine' },
+  { id: 'feminine', label: 'Feminine' },
 ];
 
 export function MainMenu({
@@ -60,6 +68,9 @@ export function MainMenu({
   openRooms,
   onlineLoading,
   onlineError,
+  isFullscreen = false,
+  canFullscreen = false,
+  onToggleFullscreen,
   onSelectMode,
   onBotCountChange,
   onCustomizationChange,
@@ -79,11 +90,11 @@ export function MainMenu({
   const activeModeInfo = GAME_MODES.find((m) => m.id === selectedMode)!;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-7 pointer-events-none">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between safe-edges sm:p-7 pointer-events-none">
       {/* Top Bar */}
-      <header className="pointer-events-auto flex items-center justify-between gap-6 max-w-6xl w-full mx-auto rounded-2xl bg-slate-950/84 border border-white/12 px-5 py-3 shadow-xl">
-        <div className="flex items-baseline gap-3 shrink-0">
-          <span className="font-display text-2xl sm:text-3xl font-extrabold italic tracking-tight text-white">
+      <header className="pointer-events-auto flex items-center justify-between gap-2 sm:gap-6 max-w-6xl w-full mx-auto rounded-2xl bg-slate-950/84 border border-white/12 px-3 sm:px-5 py-2 sm:py-3 shadow-xl">
+        <div className="flex items-baseline gap-2 sm:gap-3 shrink-0">
+          <span className="font-display text-lg sm:text-3xl font-extrabold italic tracking-tight text-white">
             CHASERS
           </span>
           <span className="hidden sm:inline text-xs font-semibold text-amber-400">
@@ -101,30 +112,44 @@ export function MainMenu({
           <span>{stats.rescuesMade} Rescues</span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {canFullscreen && onToggleFullscreen && (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              <span className="hidden md:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowControls(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            aria-label="Controls"
           >
             <HelpCircle className="w-4 h-4" />
-            <span>Controls</span>
+            <span className="hidden sm:inline">Controls</span>
           </button>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            aria-label="Settings"
           >
             <Settings className="w-4 h-4" />
-            <span>Settings</span>
+            <span className="hidden sm:inline">Settings</span>
           </button>
         </div>
       </header>
 
       {/* Main Content Split */}
-      <main className="pointer-events-auto max-w-6xl w-full mx-auto mt-auto mb-1 grid grid-cols-1 lg:grid-cols-12 gap-5 items-end max-h-[72vh] overflow-y-auto lg:overflow-visible">
+      <main className="pointer-events-auto mobile-scroll max-w-6xl w-full mx-auto mt-auto mb-1 grid grid-cols-1 md:grid-cols-12 [@media(max-height:540px)_and_(orientation:landscape)]:grid-cols-12 gap-3 sm:gap-5 items-end max-h-[68dvh] [@media(max-height:540px)]:max-h-[78dvh] lg:max-h-[72dvh] overflow-y-auto lg:overflow-visible pr-0.5">
         {/* Game Mode Selector */}
-        <section className="lg:col-span-7 rounded-2xl bg-slate-950/86 border border-white/12 p-5 sm:p-6 shadow-2xl">
+        <section className="order-2 md:order-1 [@media(max-height:540px)_and_(orientation:landscape)]:order-1 md:col-span-7 [@media(max-height:540px)_and_(orientation:landscape)]:col-span-7 rounded-2xl bg-slate-950/86 border border-white/12 p-4 sm:p-5 [@media(max-height:540px)]:p-3.5 shadow-2xl">
           <div className="flex items-baseline justify-between gap-4 mb-4">
             <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
               Choose Game Mode
@@ -179,7 +204,7 @@ export function MainMenu({
         </section>
 
         {/* Right Panel: Runner Style + Solo / Online Multiplayer Switch */}
-        <section className="lg:col-span-5 rounded-2xl bg-slate-950/90 border border-white/12 p-5 sm:p-6 shadow-2xl space-y-4">
+        <section className="order-1 md:order-2 [@media(max-height:540px)_and_(orientation:landscape)]:order-2 md:col-span-5 [@media(max-height:540px)_and_(orientation:landscape)]:col-span-5 rounded-2xl bg-slate-950/90 border border-white/12 p-4 sm:p-5 [@media(max-height:540px)]:p-3.5 shadow-2xl space-y-3 sm:space-y-4">
           {/* Mode Switch: Solo vs Online */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900 border border-white/10">
             <button
@@ -207,7 +232,7 @@ export function MainMenu({
           </div>
 
           {/* Choose Your Style (Shared across Solo & Online) */}
-          <div className="space-y-3 pb-3 border-b border-white/10">
+          <div className="space-y-2.5 pb-3 border-b border-white/10">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-white">Choose Your Style</h2>
               <span className="text-[11px] text-slate-400">Live 3D preview</span>
@@ -225,7 +250,7 @@ export function MainMenu({
                 className="w-full rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
               />
 
-              <div className="flex items-center gap-1.5 justify-between sm:justify-end">
+              <div className="flex flex-wrap items-center gap-1.5 justify-start sm:justify-end">
                 {JACKET_SWATCHES.map((hex) => (
                   <button
                     key={hex}
@@ -243,13 +268,30 @@ export function MainMenu({
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-1.5">
+              {BODY_OPTIONS.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onCustomizationChange({ ...customization, bodyStyle: b.id })}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    (customization.bodyStyle ?? 'masculine') === b.id
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-slate-900 text-slate-300 hover:text-white border border-white/10'
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+
             <div className="grid grid-cols-4 gap-1.5">
               {HAT_OPTIONS.map((h) => (
                 <button
                   key={h.id}
                   type="button"
                   onClick={() => onCustomizationChange({ ...customization, hatStyle: h.id })}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer truncate ${
+                  className={`py-1.5 px-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer truncate ${
                     customization.hatStyle === h.id
                       ? 'bg-sky-500 text-slate-950'
                       : 'bg-slate-900 text-slate-300 hover:text-white border border-white/10'
@@ -312,7 +354,7 @@ export function MainMenu({
         </section>
       </main>
 
-      <footer className="pointer-events-auto max-w-6xl w-full mx-auto flex items-center justify-between text-xs text-slate-200/90 px-2">
+      <footer className="pointer-events-auto max-w-6xl w-full mx-auto flex items-center justify-between text-xs text-slate-200/90 px-2 [@media(max-height:540px)]:hidden">
         <span className="font-medium">Be the last one standing...</span>
         <span className="hidden sm:inline">WASD Move · Space Jump · Shift Sprint · Drag or Click Camera · M Radar</span>
       </footer>
@@ -320,7 +362,7 @@ export function MainMenu({
       {/* Controls Guide Modal */}
       {showControls && (
         <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-white/15 p-6 shadow-2xl text-slate-100">
+          <div className="mobile-scroll w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-2xl bg-slate-900 border border-white/15 p-5 sm:p-6 shadow-2xl text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="font-display text-lg font-bold">Controls &amp; Tips</h3>
               <button

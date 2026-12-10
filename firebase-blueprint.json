@@ -27,6 +27,10 @@
           "type": "string",
           "enum": ["cap", "beanie", "headphones", "none"]
         },
+        "bodyStyle": {
+          "type": "string",
+          "enum": ["masculine", "feminine"]
+        },
         "matchesPlayed": {
           "type": "number"
         },
@@ -157,6 +161,10 @@
         "hatStyle": {
           "type": "string",
           "enum": ["cap", "beanie", "headphones", "none"]
+        },
+        "bodyStyle": {
+          "type": "string",
+          "enum": ["masculine", "feminine"]
         },
         "role": {
           "type": "string",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Home, Play, RotateCcw, Settings } from 'lucide-react';
+import { Home, Maximize2, Minimize2, Play, RotateCcw, Settings } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameHUD } from './components/GameHUD';
 import { MainMenu } from './components/MainMenu';
@@ -113,6 +113,7 @@ function ChasersApp() {
   const [showSettings, setShowSettings] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Firebase Auth & Online Multiplayer state
   const [authReady, setAuthReady] = useState(false);
@@ -133,12 +134,81 @@ function ChasersApp() {
   customizationRef.current = customization;
   statsRef.current = stats;
 
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.fullscreenEnabled ||
+        (document as Document & { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled
+    );
+
+  const requestMobileFullscreen = useCallback(() => {
+    if (!canFullscreen) return;
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      const req = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
+      if (req && typeof (req as Promise<void>).catch === 'function') {
+        (req as Promise<void>).catch(() => {});
+      }
+    } catch {
+      // Fullscreen unavailable or blocked by iframe/browser policy
+    }
+  }, [canFullscreen]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!canFullscreen) return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+        const exit = doc.exitFullscreen?.() ?? doc.webkitExitFullscreen?.();
+        if (exit && typeof (exit as Promise<void>).catch === 'function') {
+          (exit as Promise<void>).catch(() => {});
+        }
+      } else {
+        requestMobileFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen toggle errors
+    }
+  }, [canFullscreen, requestMobileFullscreen]);
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
-    setIsCoarsePointer(mq.matches || 'ontouchstart' in window);
-    const onChange = (e: MediaQueryListEvent) => setIsCoarsePointer(e.matches);
+    const checkTouch = () =>
+      mq.matches ||
+      'ontouchstart' in window ||
+      (navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
+    setIsCoarsePointer(checkTouch());
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setIsCoarsePointer(true);
+    };
+    const onFirstTouch = () => setIsCoarsePointer(true);
     mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
+    window.addEventListener('touchstart', onFirstTouch, { once: true, passive: true });
+    return () => {
+      mq.removeEventListener?.('change', onChange);
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
   }, []);
 
   const handleRefreshRooms = useCallback(async () => {
@@ -359,6 +429,9 @@ function ChasersApp() {
   }, [hud.phase]);
 
   const startSoloMatch = (mode = selectedMode) => {
+    if (isCoarsePointer) {
+      requestMobileFullscreen();
+    }
     setMatchResult(null);
     setPaused(false);
     startedEpochRef.current = 0;
@@ -467,6 +540,9 @@ function ChasersApp() {
 
   const handleStartOnlineMatch = async () => {
     if (!user || !activeRoom || activeRoom.hostUid !== user.uid || !engineRef.current) return;
+    if (isCoarsePointer) {
+      requestMobileFullscreen();
+    }
     setOnlineLoading(true);
     setOnlineError(null);
     try {
@@ -508,7 +584,7 @@ function ChasersApp() {
   const isOnlineHost = Boolean(activeRoom && user && activeRoom.hostUid === user.uid);
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-slate-950">
+    <div className="fixed inset-0 w-full h-full overflow-hidden bg-slate-950">
       {/* Dedicated WebGL Mount Container */}
       <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
 
@@ -526,6 +602,9 @@ function ChasersApp() {
           openRooms={openRooms}
           onlineLoading={onlineLoading}
           onlineError={onlineError}
+          isFullscreen={isFullscreen}
+          canFullscreen={canFullscreen}
+          onToggleFullscreen={toggleFullscreen}
           onSelectMode={setSelectedMode}
           onBotCountChange={setBotCount}
           onCustomizationChange={setCustomization}
@@ -550,6 +629,7 @@ function ChasersApp() {
           arenaHalfSize={engineRef.current.getArenaHalfSize()}
           showMinimap={settings.showMinimap}
           minimapSize={settings.minimapSize}
+          touchActive={showTouch}
           onToggleMinimap={() =>
             setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }))
           }
@@ -564,12 +644,12 @@ function ChasersApp() {
       )}
 
       {/* Touch Controls */}
-      {showTouch && <TouchControls engineRef={engineRef} actionLabel={touchActionLabel} />}
+      {showTouch && <TouchControls engineRef={engineRef} actionLabel={touchActionLabel} hud={hud} />}
 
       {/* Pause Overlay */}
       {paused && hud.phase !== 'menu' && hud.phase !== 'ended' && !showSettings && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/78 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-white/15 p-6 shadow-2xl space-y-3">
+          <div className="mobile-scroll max-h-[88dvh] overflow-y-auto w-full max-w-sm rounded-2xl bg-slate-900 border border-white/15 p-6 shadow-2xl space-y-3">
             <h2 className="font-display text-2xl font-bold text-white text-center mb-4">
               Game Paused
             </h2>
@@ -581,6 +661,16 @@ function ChasersApp() {
               <Play className="w-4 h-4 fill-current" />
               <span>Resume Match</span>
             </button>
+            {canFullscreen && (
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <span>{isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}</span>
+              </button>
+            )}
             {!hud.isOnline && (
               <button
                 type="button"
