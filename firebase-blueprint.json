@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Player career statistics and customization synced to Firebase.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "In-game display name.",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "jacketColor": {
+          "type": "string",
+          "description": "Hex color of the character jacket.",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "hatStyle": {
+          "type": "string",
+          "enum": ["cap", "beanie", "headphones", "none"]
+        },
+        "matchesPlayed": {
+          "type": "number"
+        },
+        "wins": {
+          "type": "number"
+        },
+        "tagsLanded": {
+          "type": "number"
+        },
+        "rescuesMade": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "matchesPlayed", "wins", "tagsLanded", "rescuesMade", "updatedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Online multiplayer game lobby and authoritative match state.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{4,12}$",
+          "maxLength": 12
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["tag", "freeze_tag", "hide_seek", "infection", "prop_hunt", "last_standing"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "countdown", "hiding", "playing", "ended", "closed"]
+        },
+        "maxPlayers": {
+          "type": "number"
+        },
+        "playerCount": {
+          "type": "number"
+        },
+        "botCount": {
+          "type": "number"
+        },
+        "roundDurationSec": {
+          "type": "number"
+        },
+        "matchStartEpochMs": {
+          "type": "number"
+        },
+        "stormActive": {
+          "type": "boolean"
+        },
+        "stormRadius": {
+          "type": "number"
+        },
+        "winnerTeam": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "summaryText": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "hostName",
+        "mode",
+        "status",
+        "maxPlayers",
+        "playerCount",
+        "botCount",
+        "roundDurationSec",
+        "matchStartEpochMs",
+        "stormActive",
+        "stormRadius",
+        "winnerTeam",
+        "summaryText",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Live player or host-controlled bot state inside a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isBot": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "jacketColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "hatStyle": {
+          "type": "string",
+          "enum": ["cap", "beanie", "headphones", "none"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["chaser", "runner", "seeker", "hider", "infected", "survivor", "contender", "eliminated"]
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "vx": { "type": "number" },
+        "vz": { "type": "number" },
+        "yaw": { "type": "number" },
+        "sprinting": { "type": "boolean" },
+        "crouching": { "type": "boolean" },
+        "grounded": { "type": "boolean" },
+        "frozen": { "type": "boolean" },
+        "propLocked": { "type": "boolean" },
+        "disguiseProp": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "freezeThawProgress": { "type": "number" },
+        "tagsLanded": { "type": "number" },
+        "rescuesMade": { "type": "number" },
+        "timeAsChaser": { "type": "number" },
+        "survivedSec": { "type": "number" },
+        "ready": { "type": "boolean" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "isBot",
+        "name",
+        "jacketColor",
+        "hatStyle",
+        "role",
+        "x",
+        "y",
+        "z",
+        "vx",
+        "vz",
+        "yaw",
+        "sprinting",
+        "crouching",
+        "grounded",
+        "frozen",
+        "propLocked",
+        "disguiseProp",
+        "freezeThawProgress",
+        "tagsLanded",
+        "rescuesMade",
+        "timeAsChaser",
+        "survivedSec",
+        "ready",
+        "updatedAt"
+      ]
+    },
+    "RoomEvent": {
+      "title": "RoomEvent",
+      "description": "Broadcast gameplay event inside a multiplayer room (tag, freeze, rescue, storm).",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["info", "warning", "success", "danger"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "text", "tone", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only career statistics and character style preferences."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Multiplayer room metadata and host-authoritative match state."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Real-time player and host-managed bot transforms and roles."
+    },
+    "/rooms/{roomId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/RoomEvent" },
+      "description": "Match notification events created by participants."
+    }
+  }
+}

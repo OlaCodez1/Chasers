@@ -1,0 +1,292 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(id) {
+      return id is string && id.size() >= 4 && id.size() <= 12 && id.matches('^[A-Z0-9]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidHat(hat) {
+      return hat in ['cap', 'beanie', 'headphones', 'none'];
+    }
+
+    function isValidMode(mode) {
+      return mode in ['tag', 'freeze_tag', 'hide_seek', 'infection', 'prop_hunt', 'last_standing'];
+    }
+
+    function isValidRole(role) {
+      return role in ['chaser', 'runner', 'seeker', 'hider', 'infected', 'survivor', 'contender', 'eliminated'];
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.size() == 7 && c.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    // Entity Validators
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'matchesPlayed', 'wins', 'tagsLanded', 'rescuesMade', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'jacketColor', 'hatStyle', 'matchesPlayed', 'wins', 'tagsLanded', 'rescuesMade', 'updatedAt'])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 20
+        && (!('jacketColor' in data) || isValidHexColor(data.jacketColor))
+        && (!('hatStyle' in data) || isValidHat(data.hatStyle))
+        && data.matchesPlayed is number && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
+        && data.wins is number && data.wins >= 0 && data.wins <= 1000000
+        && data.tagsLanded is number && data.tagsLanded >= 0 && data.tagsLanded <= 1000000
+        && data.rescuesMade is number && data.rescuesMade >= 0 && data.rescuesMade <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'hostUid', 'hostName', 'mode', 'status', 'maxPlayers',
+          'playerCount', 'botCount', 'roundDurationSec', 'matchStartEpochMs',
+          'stormActive', 'stormRadius', 'winnerTeam', 'summaryText', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'hostUid', 'hostName', 'mode', 'status', 'maxPlayers',
+          'playerCount', 'botCount', 'roundDurationSec', 'matchStartEpochMs',
+          'stormActive', 'stormRadius', 'winnerTeam', 'summaryText', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId == roomId
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
+        && isValidMode(data.mode)
+        && data.status in ['waiting', 'countdown', 'hiding', 'playing', 'ended', 'closed']
+        && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 12
+        && data.playerCount is number && data.playerCount >= 1 && data.playerCount <= 12
+        && data.botCount is number && data.botCount >= 0 && data.botCount <= 8
+        && data.roundDurationSec is number && data.roundDurationSec >= 30 && data.roundDurationSec <= 300
+        && data.matchStartEpochMs is number && data.matchStartEpochMs >= 0
+        && data.stormActive is bool
+        && data.stormRadius is number && data.stormRadius >= 1 && data.stormRadius <= 60
+        && data.winnerTeam is string && data.winnerTeam.size() <= 40
+        && data.summaryText is string && data.summaryText.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, playerId) {
+      return data.keys().hasAll([
+          'uid', 'isBot', 'name', 'jacketColor', 'hatStyle', 'role',
+          'x', 'y', 'z', 'vx', 'vz', 'yaw',
+          'sprinting', 'crouching', 'grounded', 'frozen', 'propLocked',
+          'disguiseProp', 'freezeThawProgress', 'tagsLanded', 'rescuesMade',
+          'timeAsChaser', 'survivedSec', 'ready', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'isBot', 'name', 'jacketColor', 'hatStyle', 'role',
+          'x', 'y', 'z', 'vx', 'vz', 'yaw',
+          'sprinting', 'crouching', 'grounded', 'frozen', 'propLocked',
+          'disguiseProp', 'freezeThawProgress', 'tagsLanded', 'rescuesMade',
+          'timeAsChaser', 'survivedSec', 'ready', 'updatedAt'
+        ])
+        && data.uid == playerId
+        && data.isBot is bool
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 20
+        && isValidHexColor(data.jacketColor)
+        && isValidHat(data.hatStyle)
+        && isValidRole(data.role)
+        && data.x is number && data.x >= -50 && data.x <= 50
+        && data.y is number && data.y >= -5 && data.y <= 40
+        && data.z is number && data.z >= -50 && data.z <= 50
+        && data.vx is number && data.vx >= -40 && data.vx <= 40
+        && data.vz is number && data.vz >= -40 && data.vz <= 40
+        && data.yaw is number && data.yaw >= -20 && data.yaw <= 20
+        && data.sprinting is bool
+        && data.crouching is bool
+        && data.grounded is bool
+        && data.frozen is bool
+        && data.propLocked is bool
+        && data.disguiseProp is string && data.disguiseProp.size() <= 16
+        && data.freezeThawProgress is number && data.freezeThawProgress >= 0 && data.freezeThawProgress <= 1
+        && data.tagsLanded is number && data.tagsLanded >= 0 && data.tagsLanded <= 500
+        && data.rescuesMade is number && data.rescuesMade >= 0 && data.rescuesMade <= 500
+        && data.timeAsChaser is number && data.timeAsChaser >= 0 && data.timeAsChaser <= 1000
+        && data.survivedSec is number && data.survivedSec >= 0 && data.survivedSec <= 1000
+        && data.ready is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomEvent(data) {
+      return data.keys().hasAll(['actorUid', 'text', 'tone', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'text', 'tone', 'createdAt'])
+        && data.actorUid == request.auth.uid
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 120
+        && data.tone in ['info', 'warning', 'success', 'danger']
+        && data.createdAt is timestamp;
+    }
+
+    function roomDoc(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function isRoomHost(roomId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomId))
+        && roomDoc(roomId).data.hostUid == request.auth.uid;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid));
+    }
+
+    // Users collection: strict owner-only access, no listing
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Rooms collection
+    match /rooms/{roomId} {
+      allow get: if isValidRoomCode(roomId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status == 'waiting';
+      allow create: if isValidRoomCode(roomId)
+        && isSignedIn()
+        && isValidRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidRoomCode(roomId)
+        && isSignedIn()
+        && isValidRoom(incoming(), roomId)
+        && existing().status != 'closed'
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Room Host controls mode, status, storm, bots, and results
+          (existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'mode', 'status', 'maxPlayers', 'playerCount', 'botCount',
+              'roundDurationSec', 'matchStartEpochMs', 'stormActive',
+              'stormRadius', 'winnerTeam', 'summaryText', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Joining/leaving participant updates playerCount only while room is waiting
+          (existing().status == 'waiting'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
+            && incoming().playerCount >= 1
+            && incoming().playerCount <= existing().maxPlayers)
+        );
+      allow delete: if isValidRoomCode(roomId)
+        && isSignedIn()
+        && existing().hostUid == request.auth.uid;
+
+      // Room Players Subcollection (Master Gate checks parent room exists)
+      match /players/{playerId} {
+        allow get, list: if isValidRoomCode(roomId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow create: if isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && isSignedIn()
+          && isValidRoomPlayer(incoming(), playerId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && incoming().updatedAt == request.time
+          && (
+            // Player joins as themselves
+            (!incoming().isBot && playerId == request.auth.uid)
+            ||
+            // Host spawns an AI bot filler
+            (incoming().isBot && playerId.matches('^bot_[0-9]+$') && isRoomHost(roomId))
+          );
+
+        allow update: if isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && isSignedIn()
+          && isValidRoomPlayer(incoming(), playerId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && incoming().uid == existing().uid
+          && incoming().isBot == existing().isBot
+          && incoming().updatedAt == request.time
+          && (
+            // Player updates their own transform, animation, disguise, and ready state
+            (!existing().isBot
+              && playerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'jacketColor', 'hatStyle',
+                'x', 'y', 'z', 'vx', 'vz', 'yaw',
+                'sprinting', 'crouching', 'grounded', 'propLocked',
+                'disguiseProp', 'ready', 'updatedAt'
+              ]))
+            ||
+            // Room Host updates authoritative game state (roles, freeze, stats) or bot transforms
+            (isRoomHost(roomId)
+              && (
+                existing().isBot
+                || incoming().diff(existing()).affectedKeys().hasOnly([
+                  'role', 'frozen', 'freezeThawProgress', 'tagsLanded',
+                  'rescuesMade', 'timeAsChaser', 'survivedSec', 'disguiseProp', 'updatedAt'
+                ])
+              ))
+          );
+
+        allow delete: if isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && isSignedIn()
+          && (
+            (!existing().isBot && playerId == request.auth.uid)
+            || isRoomHost(roomId)
+          );
+      }
+
+      // Room Events Subcollection
+      match /events/{eventId} {
+        allow get, list: if isValidRoomCode(roomId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow create: if isValidRoomCode(roomId)
+          && isValidId(eventId)
+          && isSignedIn()
+          && isValidRoomEvent(incoming())
+          && isRoomMember(roomId)
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isValidRoomCode(roomId) && isValidId(eventId) && isRoomHost(roomId);
+      }
+    }
+  }
+}

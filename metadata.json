@@ -1,0 +1,6 @@
+{
+  "name": "Chasers",
+  "description": "Low-poly 3D party game featuring Tag, Freeze Tag, Hide & Seek, Infection, Prop Hunt, and Last Player Standing across a lively school playground.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
