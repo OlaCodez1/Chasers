@@ -1162,6 +1162,29 @@ export class ChasersEngine {
       } else {
         const dec = computeBotDecision(actor, this.actors, this.world, this.mode, this.phase, this.stormRadius, dt);
         actor.crouching = dec.crouch;
+        if (dec.lunge && actor.stamina >= 18 && actor.lungeTimer <= 0 && !actor.frozen && actor.role !== 'eliminated') {
+          actor.stamina -= 18;
+          actor.lungeTimer = 0.28;
+          const fx = Math.sin(actor.yaw);
+          const fz = Math.cos(actor.yaw);
+          actor.velocity.x += fx * 7.5;
+          actor.velocity.z += fz * 7.5;
+
+          if (this.mode === 'last_standing' && (!this.isOnline || this.onlineIsHost)) {
+            for (const other of this.actors) {
+              if (other.id === actor.id || other.role === 'eliminated') continue;
+              const dist = actor.position.distanceTo(other.position);
+              if (dist < 2.6) {
+                const pushDir = _camDir.subVectors(other.position, actor.position).setY(0).normalize();
+                other.velocity.x += pushDir.x * 13;
+                other.velocity.z += pushDir.z * 13;
+                other.velocity.y = 4.5;
+                other.grounded = false;
+                if (other.isPlayer) soundEngine.playTag();
+              }
+            }
+          }
+        }
         this.applyActorPhysics(actor, dec.moveX, dec.moveZ, dec.sprint, dec.jump, true, dt);
       }
 
